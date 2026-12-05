@@ -1,0 +1,26 @@
+# Postgres (request log, day 2) and Redis (cache + rate limits, day 4) start now so later days just plug in.
+services:
+  gateway:
+    build: .
+    ports: ["8000:8000"]
+    env_file: .env
+    environment:
+      OLLAMA_API_BASE: http://host.docker.internal:11434  # Ollama runs on the host, not in compose
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: [postgres, redis]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gateway}
+      POSTGRES_DB: gateway
+    ports: ["127.0.0.1:5432:5432"]  # localhost only: never expose the DB
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+
+volumes:
+  pgdata:
