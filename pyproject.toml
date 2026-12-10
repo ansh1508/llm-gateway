@@ -7,4 +7,5 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # plain `pytest` (as CI runs it) must import gateway/ and tests/ like `python -m pytest` does
 filterwarnings = ["ignore::UserWarning:pydantic.*"]  # noise from inside litellm's own models
