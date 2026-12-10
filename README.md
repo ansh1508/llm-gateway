@@ -11,7 +11,7 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Day 4: API keys, per-key rate limit and daily budget, exact-match cache (Redis)
 - [x] Day 5: Prometheus `/metrics` and a Grafana dashboard
 - [x] Day 6: load test against the mock model (results below)
-- [ ] Day 7: CI
+- [x] Day 7: CI (GitHub Actions: ruff + full tests against real Postgres and Redis)
 - [ ] Week 2: offline router on LLMRouterBench
 - [ ] Week 3: live relabel, `model="auto"`, deploy
 
@@ -35,6 +35,13 @@ curl.exe http://127.0.0.1:8000/v1/chat/completions -H "Authorization: Bearer cha
 ```
 
 Or with the OpenAI SDK: `OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="change-me")`.
+
+Or run everything in Docker: `docker compose up -d --build` (the gateway reads `.env` if present).
+
+## Tests and CI
+`python -m pytest -q` runs 19 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
+
+`.github/workflows/ci.yml` runs `ruff check` and the full suite on Python 3.12 with Postgres and Redis service containers, on every push to `main` and every pull request.
 
 ## Request flow
 1. **Auth and limits:** the key must be in `GATEWAY_KEYS`, else 401. Each key gets `RATE_LIMIT_PER_MIN` requests a minute and `DAILY_BUDGET_USD` of list-price spend per UTC day, else 429. If Redis is down, requests fail with 503 rather than skip the limits.

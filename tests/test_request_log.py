@@ -7,6 +7,8 @@ import asyncpg
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import service_missing
+
 DB_URL = os.environ.setdefault("DATABASE_URL", "postgresql://gateway:gateway@localhost:5432/gateway")
 
 async def _ping():
@@ -17,10 +19,11 @@ async def _ping():
 try:
     asyncio.run(_ping())
 except Exception as e:
-    pytest.skip(f"Postgres not reachable: {e}", allow_module_level=True)
+    service_missing(f"Postgres not reachable: {e}")
 
 from gateway.app import app  # noqa: E402
 from tests.conftest import AUTH  # noqa: E402
+
 
 def msg():  # unique content: a cache hit would skip the provider and hide what we test
     return [{"role": "user", "content": str(uuid.uuid4())}]

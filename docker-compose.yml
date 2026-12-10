@@ -2,7 +2,9 @@ services:
   gateway:
     build: .
     ports: ["8000:8000"]
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
       OLLAMA_API_BASE: http://host.docker.internal:11434  # Ollama runs on the host, not in compose
       DATABASE_URL: postgresql://gateway:${POSTGRES_PASSWORD:-gateway}@postgres:5432/gateway

@@ -7,7 +7,10 @@ import pytest
 import redis.asyncio as redis
 from fastapi.testclient import TestClient
 
-REDIS_URL = os.environ.setdefault("REDIS_URL", "redis://localhost:6379/15")  # db 15: tests only, flushed freely
+from tests.conftest import service_missing
+
+# Always a dedicated database: these tests flush it, so never inherit REDIS_URL (it could be real data).
+REDIS_URL = os.environ["REDIS_URL"] = os.getenv("TEST_REDIS_URL", "redis://localhost:6379/15")
 
 
 async def _flush():
@@ -21,7 +24,7 @@ async def _flush():
 try:
     asyncio.run(_flush())
 except Exception as e:
-    pytest.skip(f"Redis not reachable: {e}", allow_module_level=True)
+    service_missing(f"Redis not reachable: {e}")
 
 from gateway import auth  # noqa: E402
 from gateway.app import app  # noqa: E402
