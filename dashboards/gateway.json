@@ -1,0 +1,61 @@
+{
+  "uid": "llm-gateway",
+  "title": "LLM gateway",
+  "refresh": "5s",
+  "time": {"from": "now-15m", "to": "now"},
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "type": "timeseries", "title": "Requests per second, by status",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "reqps"}},
+      "targets": [{"refId": "A", "expr": "sum by (status) (rate(llm_requests_total[1m]))", "legendFormat": "{{status}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Latency p50 / p95",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}},
+      "targets": [
+        {"refId": "A", "expr": "histogram_quantile(0.5, sum by (le) (rate(llm_request_latency_seconds_bucket[1m])))", "legendFormat": "p50"},
+        {"refId": "B", "expr": "histogram_quantile(0.95, sum by (le) (rate(llm_request_latency_seconds_bucket[1m])))", "legendFormat": "p95"}
+      ]
+    },
+    {
+      "type": "timeseries", "title": "Cost per hour by model (list price, USD)",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "currencyUSD", "decimals": 4}},
+      "targets": [{"refId": "A", "expr": "sum by (model) (rate(llm_cost_usd_total[5m])) * 3600", "legendFormat": "{{model}}"}]
+    },
+    {
+      "type": "piechart", "title": "Share of traffic per model",
+      "gridPos": {"x": 12, "y": 8, "w": 6, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "reduceOptions": {"calcs": ["lastNotNull"]}},
+      "targets": [{"refId": "A", "expr": "sum by (model) (increase(llm_requests_total{status=\"200\"}[$__range]))", "legendFormat": "{{model}}", "instant": true}]
+    },
+    {
+      "type": "stat", "title": "Cache hit rate (5m)",
+      "gridPos": {"x": 18, "y": 8, "w": 6, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "decimals": 1}},
+      "targets": [{"refId": "A", "expr": "sum(rate(llm_cache_hits_total[5m])) / sum(rate(llm_requests_total{status=\"200\"}[5m]))"}]
+    },
+    {
+      "type": "timeseries", "title": "Provider errors per second, by provider",
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "reqps"}},
+      "targets": [{"refId": "A", "expr": "sum by (provider, error_type) (rate(llm_provider_errors_total[1m]))", "legendFormat": "{{provider}} {{error_type}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Fallbacks per second",
+      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "reqps"}},
+      "targets": [{"refId": "A", "expr": "sum by (from_model, to_model) (rate(llm_fallbacks_total[1m]))", "legendFormat": "{{from_model}} -> {{to_model}}"}]
+    }
+  ]
+}

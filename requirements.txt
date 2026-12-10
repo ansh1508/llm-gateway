@@ -4,3 +4,4 @@ litellm>=1.112
 python-dotenv>=1.2
 asyncpg>=0.32
 redis>=8.2
+prometheus-client>=0.26

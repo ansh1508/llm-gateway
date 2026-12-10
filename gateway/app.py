@@ -8,11 +8,12 @@ from typing import Literal
 import litellm
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
 load_dotenv()  # before importing providers, which reads env vars
 
-from gateway import auth, cache, logging_db, redis_store  # noqa: E402
+from gateway import auth, cache, logging_db, metrics, redis_store  # noqa: E402
 from gateway.providers import MODELS, build_router  # noqa: E402
 
 MAX_TOKENS_CAP = 1024  # reasoning models can write very long answers; keeps free-tier quota safe
@@ -53,6 +54,12 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/metrics")
+def prometheus_metrics():
+    # shortcut: unauthenticated; when deploying (week 3), keep /metrics off the public proxy.
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 @app.post("/v1/chat/completions")
 async def chat_completions(req: ChatRequest, response: Response, authorization: str | None = Header(None)):
     request_id = uuid.uuid4()
@@ -67,6 +74,7 @@ async def chat_completions(req: ChatRequest, response: Response, authorization: 
         raise
     finally:
         row["latency_total_ms"] = (time.perf_counter() - t0) * 1000
+        metrics.observe(row)
         await logging_db.write(row)
     response.headers["X-Request-ID"] = str(request_id)
     response.headers["X-Cache"] = row["cache_status"]
@@ -122,6 +130,7 @@ async def _complete(req: ChatRequest, row: dict):
     except Exception as e:
         # Full details go to the server log only: provider errors contain tracebacks and internal paths.
         row["error_type"] = type(e).__name__
+        row["provider_error"] = True
         log.exception("provider error for %s", req.model)
         if isinstance(e, litellm.Timeout):
             raise HTTPException(504, "provider timeout") from e

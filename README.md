@@ -9,7 +9,8 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Day 2: request log (Postgres): one row per call, failures included; `X-Request-ID` on every response
 - [x] Day 3: timeouts, retries, fallbacks, cooldowns (config in `gateway/providers.py`)
 - [x] Day 4: API keys, per-key rate limit and daily budget, exact-match cache (Redis)
-- [ ] Day 5–7: metrics, load test, CI
+- [x] Day 5: Prometheus `/metrics` and a Grafana dashboard
+- [ ] Day 6–7: load test, CI
 - [ ] Week 2: offline router on LLMRouterBench
 - [ ] Week 3: live relabel, `model="auto"`, deploy
 
@@ -44,6 +45,13 @@ Or with the OpenAI SDK: `OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="ch
 Each model gets a 60 s timeout and 2 retries on errors worth retrying (timeouts, 5xx, 429). If a model still fails, the request goes to the other model (`strong` ↔ `cheap`; prompts too long for `cheap` go to `strong`). After 2 failures in a minute, a model is skipped for 60 s, so a broken key stops costing a doomed call. The log records `fallback_used`, `retries` and the model that actually answered.
 
 Try it without any keys: `GATEWAY_MOCK=1` plus `GATEWAY_MOCK_FAIL=strong`, then ask for `strong` and get an answer from `cheap`.
+
+## Observability
+`docker compose up -d prometheus grafana`, run the gateway on port 8000, then open **http://localhost:3000** (the dashboard is the home page; viewing needs no login, editing needs `admin` / `GRAFANA_ADMIN_PASSWORD`).
+
+Panels: requests per second by status, p50/p95 latency, list-price cost per hour by model, share of traffic per model, cache hit rate, provider errors by provider, fallbacks. Metrics are derived from the same row that goes to the request log, so the two always agree. The `model` label only ever holds configured model names, never what a client typed, so junk requests can't create unlimited series.
+
+`/metrics` has no auth: keep it off the public proxy when deploying.
 
 See the latest calls:
 ```powershell
