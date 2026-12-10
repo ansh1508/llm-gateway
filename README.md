@@ -10,7 +10,8 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Day 3: timeouts, retries, fallbacks, cooldowns (config in `gateway/providers.py`)
 - [x] Day 4: API keys, per-key rate limit and daily budget, exact-match cache (Redis)
 - [x] Day 5: Prometheus `/metrics` and a Grafana dashboard
-- [ ] Day 6–7: load test, CI
+- [x] Day 6: load test against the mock model (results below)
+- [ ] Day 7: CI
 - [ ] Week 2: offline router on LLMRouterBench
 - [ ] Week 3: live relabel, `model="auto"`, deploy
 
@@ -52,6 +53,34 @@ Try it without any keys: `GATEWAY_MOCK=1` plus `GATEWAY_MOCK_FAIL=strong`, then 
 Panels: requests per second by status, p50/p95 latency, list-price cost per hour by model, share of traffic per model, cache hit rate, provider errors by provider, fallbacks. Metrics are derived from the same row that goes to the request log, so the two always agree. The `model` label only ever holds configured model names, never what a client typed, so junk requests can't create unlimited series.
 
 `/metrics` has no auth: keep it off the public proxy when deploying.
+
+## Gateway overhead (load test)
+Locust against the gateway in mock mode, so the "model" answers instantly and costs nothing. Postgres and Redis are on, and every request is a new question, so each one runs the full path: auth, rate limit, budget, cache lookup and write, spend update and log row. **Gateway own time** = total time minus the provider call, taken from the request log.
+
+| Load | Achieved | Failures | Client p50 / p95 | Gateway own p50 / p95 |
+|---|---|---|---|---|
+| 20 req/s for 3 min, fresh server | 19.8 req/s | 0 | 44 / 83 ms | 14 / ~30 ms |
+| 10 req/s | 9.2 req/s | 0 | 70 / 99 ms | 27 / 51 ms |
+| 50 req/s | 47.6 req/s | 0 | 130 / 380 ms | 46 / 114 ms |
+| 100 req/s | **47.7 req/s (saturated)** | 0 | 1,800 / 4,700 ms | 167 / 275 ms |
+
+Setup: one uvicorn worker on a Windows laptop, with Locust on the same machine competing for CPU, so treat these as rough, not a benchmark.
+
+What I learned:
+- At moderate load the gateway adds **about 14 ms median and 30 ms p95** of its own. Memory stayed flat (~394 MB) over the 3-minute run.
+- **One worker saturates at about 48 req/s.** Past that, requests queue and latency explodes. Scaling means more workers or instances (Redis and Postgres are already shared state).
+- The first requests after startup take up to ~2 s while libraries load.
+- After the overload step, latency stayed high until restart. Not investigated yet.
+- On Windows, use `127.0.0.1`, not `localhost`: `localhost` tries IPv6 first and each new connection waits ~2 s before falling back. That added multi-second p99s to the first run.
+
+Run it yourself (gateway in mock mode, limits raised so they don't trip):
+```powershell
+$env:GATEWAY_MOCK="1"; $env:GATEWAY_KEYS="load:load-secret"; $env:RATE_LIMIT_PER_MIN="1000000"; $env:DAILY_BUDGET_USD="1000000"
+uvicorn gateway.app:app --port 8000 --log-level warning
+```
+```powershell
+locust -f loadtest/locustfile.py --headless -u 20 -r 20 -t 60s --host http://127.0.0.1:8000
+```
 
 See the latest calls:
 ```powershell
