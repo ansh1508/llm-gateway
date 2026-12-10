@@ -6,6 +6,7 @@ services:
     env_file: .env
     environment:
       OLLAMA_API_BASE: http://host.docker.internal:11434  # Ollama runs on the host, not in compose
+      DATABASE_URL: postgresql://gateway:${POSTGRES_PASSWORD:-gateway}@postgres:5432/gateway
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on: [postgres, redis]
 

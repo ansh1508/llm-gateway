@@ -1,10 +1,6 @@
-import os
+from fastapi.testclient import TestClient
 
-os.environ["GATEWAY_MOCK"] = "1"  # must be set before the app builds its router
-
-from fastapi.testclient import TestClient  # noqa: E402
-
-from gateway.app import app  # noqa: E402
+from gateway.app import app
 
 client = TestClient(app)
 MSG = [{"role": "user", "content": "hi"}]
@@ -15,6 +11,25 @@ def test_both_models_answer():
         r = client.post("/v1/chat/completions", json={"model": name, "messages": MSG})
         assert r.status_code == 200, r.text
         assert r.json()["choices"][0]["message"]["content"] == f"mock answer from {name}"
+
+
+def test_broken_provider_falls_back(monkeypatch):
+    from gateway.providers import build_router
+
+    monkeypatch.setenv("GATEWAY_MOCK_FAIL", "strong")
+    monkeypatch.setattr("gateway.app.router", build_router())
+    r = client.post("/v1/chat/completions", json={"model": "strong", "messages": MSG})
+    assert r.status_code == 200, r.text
+    assert r.json()["choices"][0]["message"]["content"] == "mock answer from cheap"
+
+
+def test_both_providers_broken_is_502(monkeypatch):
+    from gateway.providers import build_router
+
+    monkeypatch.setenv("GATEWAY_MOCK_FAIL", "strong,cheap")
+    monkeypatch.setattr("gateway.app.router", build_router())
+    r = client.post("/v1/chat/completions", json={"model": "strong", "messages": MSG})
+    assert r.status_code == 502
 
 
 def test_unknown_model_rejected():

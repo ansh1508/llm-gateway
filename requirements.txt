@@ -2,5 +2,6 @@ fastapi>=0.165
 uvicorn>=0.55
 litellm>=1.112
 python-dotenv>=1.2
+asyncpg>=0.32
 httpx>=0.29
 pytest>=9.2
