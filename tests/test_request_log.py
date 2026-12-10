@@ -1,6 +1,7 @@
 """Needs the compose Postgres: docker compose up -d postgres. Skips if it isn't reachable."""
 import asyncio
 import os
+import uuid
 
 import asyncpg
 import pytest
@@ -19,8 +20,10 @@ except Exception as e:
     pytest.skip(f"Postgres not reachable: {e}", allow_module_level=True)
 
 from gateway.app import app  # noqa: E402
+from tests.conftest import AUTH  # noqa: E402
 
-MSG = [{"role": "user", "content": "hi"}]
+def msg():  # unique content: a cache hit would skip the provider and hide what we test
+    return [{"role": "user", "content": str(uuid.uuid4())}]
 
 
 def fetch_row(request_id: str):
@@ -36,12 +39,12 @@ def fetch_row(request_id: str):
 
 @pytest.fixture
 def client():
-    with TestClient(app) as c:  # "with" runs the lifespan, which opens the DB pool
+    with TestClient(app, headers=AUTH) as c:  # "with" runs the lifespan, which opens the DB pool
         yield c
 
 
 def test_success_is_logged(client):
-    r = client.post("/v1/chat/completions", json={"model": "strong", "messages": MSG})
+    r = client.post("/v1/chat/completions", json={"model": "strong", "messages": msg()})
     assert r.status_code == 200
     row = fetch_row(r.headers["X-Request-ID"])
     assert row["status"] == 200 and row["error_type"] is None
@@ -57,7 +60,7 @@ def test_fallback_is_logged(client, monkeypatch):
 
     monkeypatch.setenv("GATEWAY_MOCK_FAIL", "strong")
     monkeypatch.setattr("gateway.app.router", build_router())
-    r = client.post("/v1/chat/completions", json={"model": "strong", "messages": MSG})
+    r = client.post("/v1/chat/completions", json={"model": "strong", "messages": msg()})
     assert r.status_code == 200
     row = fetch_row(r.headers["X-Request-ID"])
     assert row["requested_model"] == "strong" and row["fallback_used"] is True
@@ -65,7 +68,7 @@ def test_fallback_is_logged(client, monkeypatch):
 
 
 def test_rejected_request_is_logged(client):
-    r = client.post("/v1/chat/completions", json={"model": "gpt-9", "messages": MSG})
+    r = client.post("/v1/chat/completions", json={"model": "gpt-9", "messages": msg()})
     assert r.status_code == 400
     row = fetch_row(r.headers["X-Request-ID"])
     assert row["status"] == 400 and row["error_type"] == "unknown_model"
@@ -76,7 +79,7 @@ def test_provider_failure_is_logged(client, monkeypatch):
         raise RuntimeError("provider down")
 
     monkeypatch.setattr("gateway.app.router.acompletion", boom)
-    r = client.post("/v1/chat/completions", json={"model": "cheap", "messages": MSG})
+    r = client.post("/v1/chat/completions", json={"model": "cheap", "messages": msg()})
     assert r.status_code == 502
     row = fetch_row(r.headers["X-Request-ID"])
     assert row["status"] == 502 and row["error_type"] == "RuntimeError"

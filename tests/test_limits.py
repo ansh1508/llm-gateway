@@ -1,0 +1,87 @@
+"""Cache, rate limit and budget. Needs the compose Redis: docker compose up -d redis. Skips if it isn't reachable."""
+import asyncio
+import os
+import uuid
+
+import pytest
+import redis.asyncio as redis
+from fastapi.testclient import TestClient
+
+REDIS_URL = os.environ.setdefault("REDIS_URL", "redis://localhost:6379/15")  # db 15: tests only, flushed freely
+
+
+async def _flush():
+    r = redis.from_url(REDIS_URL)
+    try:
+        await r.flushdb()
+    finally:
+        await r.aclose()
+
+
+try:
+    asyncio.run(_flush())
+except Exception as e:
+    pytest.skip(f"Redis not reachable: {e}", allow_module_level=True)
+
+from gateway import auth  # noqa: E402
+from gateway.app import app  # noqa: E402
+from tests.conftest import AUTH  # noqa: E402
+
+
+@pytest.fixture
+def client():
+    asyncio.run(_flush())
+    with TestClient(app, headers=AUTH) as c:
+        yield c
+
+
+def ask(client, content=None, model="strong", headers=None):
+    msg = [{"role": "user", "content": content or str(uuid.uuid4())}]  # unique by default: no accidental cache hit
+    return client.post("/v1/chat/completions", json={"model": model, "messages": msg}, headers=headers)
+
+
+def test_repeat_request_served_from_cache(client, monkeypatch):
+    first = ask(client, "same question")
+    assert first.status_code == 200 and first.headers["X-Cache"] == "miss"
+
+    async def must_not_call(**kw):
+        raise AssertionError("provider called on a cache hit")
+
+    monkeypatch.setattr("gateway.app.router.acompletion", must_not_call)
+    second = ask(client, "same question")
+    assert second.status_code == 200 and second.headers["X-Cache"] == "exact"
+    assert second.json() == first.json()
+    monkeypatch.undo()
+    assert ask(client, "same question", model="cheap").headers["X-Cache"] == "miss"  # other model, other entry
+
+
+def test_failures_are_not_cached(client, monkeypatch):
+    async def boom(**kw):
+        raise RuntimeError("down")
+
+    with monkeypatch.context() as m:
+        m.setattr("gateway.app.router.acompletion", boom)
+        assert ask(client, "q").status_code == 502
+    assert ask(client, "q").headers["X-Cache"] == "miss"
+
+
+def test_rate_limit_per_key(client, monkeypatch):
+    monkeypatch.setattr(auth, "RATE_LIMIT_PER_MIN", 2)
+    assert [ask(client).status_code for _ in range(3)] == [200, 200, 429]
+    other = ask(client, headers={"Authorization": "Bearer other-key"})
+    assert other.status_code == 200  # limits are per key
+
+
+def test_daily_budget_per_key(client, monkeypatch):
+    monkeypatch.setattr(auth, "DAILY_BUDGET_USD", 0.00001)  # one mock Gemini call costs ~$0.00005 at list price
+    assert ask(client).status_code == 200
+    r = ask(client)
+    assert r.status_code == 429 and "budget" in r.text
+
+
+def test_cache_hit_does_not_spend_budget(client, monkeypatch):
+    monkeypatch.setattr(auth, "DAILY_BUDGET_USD", 0.00008)  # room for one paid call only
+    assert ask(client, "cached").status_code == 200
+    for _ in range(3):
+        assert ask(client, "cached").headers["X-Cache"] == "exact"
+    assert ask(client).status_code == 200  # still under budget: hits cost nothing

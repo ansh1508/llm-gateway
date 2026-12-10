@@ -7,12 +7,12 @@ from typing import Literal
 
 import litellm
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 load_dotenv()  # before importing providers, which reads env vars
 
-from gateway import logging_db  # noqa: E402
+from gateway import auth, cache, logging_db, redis_store  # noqa: E402
 from gateway.providers import MODELS, build_router  # noqa: E402
 
 MAX_TOKENS_CAP = 1024  # reasoning models can write very long answers; keeps free-tier quota safe
@@ -23,8 +23,12 @@ router = build_router()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if not auth.KEYS:
+        log.warning("GATEWAY_KEYS not set: every request will get 401")
     await logging_db.connect()
+    await redis_store.connect()
     yield
+    await redis_store.close()
     await logging_db.close()
 
 
@@ -50,22 +54,51 @@ def health():
 
 
 @app.post("/v1/chat/completions")
-async def chat_completions(req: ChatRequest, response: Response):
+async def chat_completions(req: ChatRequest, response: Response, authorization: str | None = Header(None)):
     request_id = uuid.uuid4()
     t0 = time.perf_counter()
     row = {"request_id": request_id, "requested_model": req.model, "status": 500}  # 500 until proven otherwise
     try:
-        resp = await _complete(req, row)
+        body = await _handle(req, row, authorization)
         row["status"] = 200
     except HTTPException as e:
         row["status"] = e.status_code
-        e.headers = {"X-Request-ID": str(request_id)}
+        e.headers = {**(e.headers or {}), "X-Request-ID": str(request_id)}
         raise
     finally:
         row["latency_total_ms"] = (time.perf_counter() - t0) * 1000
         await logging_db.write(row)
     response.headers["X-Request-ID"] = str(request_id)
-    return resp.model_dump()
+    response.headers["X-Cache"] = row["cache_status"]
+    return body
+
+
+async def _handle(req: ChatRequest, row: dict, authorization: str | None) -> dict:
+    """Auth and limits, then cache, then the provider call."""
+    key_id = row["api_key_id"] = auth.key_id_for(authorization)
+    if key_id is None:
+        row["error_type"] = "unauthorized"
+        raise HTTPException(401, "invalid or missing API key", headers={"WWW-Authenticate": "Bearer"})
+    try:
+        limit_error = await auth.check_limits(key_id)
+    except Exception as e:  # fail closed: without Redis we can't enforce limits or budgets
+        row["error_type"] = "limits_unavailable"
+        log.exception("rate limit check failed")
+        raise HTTPException(503, "rate limiter unavailable") from e
+    if limit_error:
+        row["error_type"] = limit_error
+        raise HTTPException(429, limit_error.replace("_", " "))
+
+    cache_key = cache.key_for(req.model_dump())
+    hit = await cache.get(cache_key)
+    if hit:
+        row.update(cache_status="exact", chosen_model=hit["chosen_model"], cost_usd=0.0)
+        return hit["body"]
+    row["cache_status"] = "miss"
+    body = (await _complete(req, row)).model_dump()
+    await cache.put(cache_key, {"chosen_model": row["chosen_model"], "body": body})
+    await auth.add_spend(key_id, row.get("cost_usd") or 0.0)
+    return body
 
 
 async def _complete(req: ChatRequest, row: dict):

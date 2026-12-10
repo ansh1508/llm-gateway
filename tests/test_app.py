@@ -1,9 +1,30 @@
 from fastapi.testclient import TestClient
 
 from gateway.app import app
+from tests.conftest import AUTH
 
-client = TestClient(app)
+client = TestClient(app, headers=AUTH)
 MSG = [{"role": "user", "content": "hi"}]
+
+
+def test_missing_or_wrong_key_is_401():
+    anon = TestClient(app)
+    assert anon.post("/v1/chat/completions", json={"model": "cheap", "messages": MSG}).status_code == 401
+    bad = anon.post(
+        "/v1/chat/completions", json={"model": "cheap", "messages": MSG}, headers={"Authorization": "Bearer nope"}
+    )
+    assert bad.status_code == 401
+
+
+def test_parse_keys():
+    from gateway.auth import _parse_keys
+
+    assert _parse_keys("a:s1, b:s2,") == {"s1": "a", "s2": "b"}
+    try:
+        _parse_keys("no-secret")
+        raise AssertionError("expected ValueError")
+    except ValueError:
+        pass
 
 
 def test_both_models_answer():

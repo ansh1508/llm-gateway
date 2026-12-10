@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS request_log (
 """
 
 COLUMNS = (
-    "request_id", "requested_model", "chosen_model", "prompt_tokens", "completion_tokens",
+    "request_id", "api_key_id", "cache_status", "requested_model", "chosen_model", "prompt_tokens", "completion_tokens",
     "cost_usd", "latency_total_ms", "provider_latency_ms", "status", "error_type", "fallback_used", "retries",
 )
 INSERT = (
