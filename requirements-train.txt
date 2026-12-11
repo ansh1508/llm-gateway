@@ -1,0 +1,4 @@
+# Offline router training (week 2). Not needed to run the gateway.
+-r requirements-dev.txt
+pandas>=3.1
+pyarrow>=26.0

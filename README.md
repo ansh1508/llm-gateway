@@ -12,7 +12,8 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Day 5: Prometheus `/metrics` and a Grafana dashboard
 - [x] Day 6: load test against the mock model (results below)
 - [x] Day 7: CI (GitHub Actions: ruff + full tests against real Postgres and Redis)
-- [ ] Week 2: offline router on LLMRouterBench
+- [x] Week 2 day 1: LLMRouterBench flattened into one table; every flagship accuracy and cost matches the paper
+- [ ] Week 2 days 2–7: model pool, splits, baselines, kNN / cluster / logistic routers
 - [ ] Week 3: live relabel, `model="auto"`, deploy
 
 ## Run it (Windows)
@@ -88,6 +89,22 @@ uvicorn gateway.app:app --port 8000 --log-level warning
 ```powershell
 locust -f loadtest/locustfile.py --headless -u 20 -r 20 -t 60s --host http://127.0.0.1:8000
 ```
+
+## Router training data (LLMRouterBench)
+[LLMRouterBench](https://arxiv.org/abs/2601.07206) (Shanghai AI Lab, MIT licence) records every model's answer, score and cost on each benchmark question, so routers can be trained and scored offline for $0.
+
+```powershell
+pip install -r requirements-train.txt
+mkdir data\llmrouterbench
+curl.exe -L -o data\llmrouterbench\bench-release.tar.gz https://huggingface.co/datasets/NPULH/LLMRouterBench/resolve/main/bench-release.tar.gz
+tar xzf data\llmrouterbench\bench-release.tar.gz -C data\llmrouterbench
+python -m router_training.load_bench
+```
+The archive is 1.28 GB (6.6 GB unpacked). Its SHA-256 should be `b79f8cde1a6f029c2efa663a3a3b6f7748defb22341fe59f328cebef6648c8f1`. `data/` is not committed.
+
+`load_bench` reads 700 result files into `data/bench.parquet`: 543,732 rows, one per (question, model), with score, cost and tokens. Two runs had ungraded rows and are dropped (one whole SimpleQA re-run of `intern-s1-new`, one MBPP row). It also writes [`results/bench_flagship.md`](results/bench_flagship.md): the main setting the router uses, which is 13 flagship models on 10 datasets, 12,446 questions. All 129 accuracy numbers and 13 cost totals in that table match the paper's Tables 5 and 6 exactly.
+
+Best single model: GPT-5, 65.6% average accuracy at $416 for the whole set. Cheapest: DeepSeek-V3 at $16 (43.3%). No model wins everywhere: Gemini 2.5 Pro and Claude Sonnet 4 lead SWE-Bench (34.6%), where GPT-5 scores 15.8%. That gap is what routing exploits.
 
 See the latest calls:
 ```powershell
