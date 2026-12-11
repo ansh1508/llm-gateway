@@ -15,7 +15,8 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Week 2 day 1: LLMRouterBench flattened into one table; every flagship accuracy and cost matches the paper
 - [x] Week 2 day 2: frozen splits, model pool, query embeddings
 - [x] Week 2 day 3: baselines, Oracle and the first quality-vs-cost chart
-- [ ] Week 2 days 4–7: kNN / cluster / logistic routers, final test-set results
+- [x] Week 2 day 4: kNN router
+- [ ] Week 2 days 5–7: cluster / logistic routers, final test-set results
 - [ ] Week 3: live relabel, `model="auto"`, deploy
 
 ## Run it (Windows)
@@ -130,6 +131,16 @@ How the numbers are kept honest:
 - **Best Single is GPT-5**, by the paper's definition (best average across datasets). It is also the harder baseline: Gemini 2.5 Pro is about as accurate but costs twice as much, so comparing with it would inflate any savings.
 - **Random mix** is the line a router must beat: the accuracy you get by sending random shares of traffic to each model, with no intelligence at all.
 - **The test set stays closed** until the final method is chosen. Settings are tuned by cross-validation inside the training set; development results are on validation.
+
+### Routers
+A router predicts each model's score and cost for a question, then picks the model with the highest `predicted score - λ × predicted cost`. λ = 0 means quality only; a larger λ saves money. Sweeping λ draws the curve. Settings come from 5-fold cross-validation on training data (`python -m router_training.tune`).
+
+**kNN:** averages the 80 most similar training questions. Predicting cost per question this way clearly beats using each model's average cost, because costs vary so much between questions.
+
+On validation, kNN tuned to match GPT-5 got 57.6% against 57.2% for **51% less cost** (95% interval: accuracy -1.5 to +2.2 points, saving 46% to 55%). Read that with three caveats:
+- **Most of the gain is recognising the benchmark.** A router told only the dataset name captures about 80% of kNN's improvement over random mixing. Real traffic has no dataset label, so expect less there.
+- **The match is an average, not a guarantee per task.** It gains on SimpleQA and loses on HLE and τ²-Bench (tables in [`results/validation.md`](results/validation.md)), and averaged per dataset it is below GPT-5.
+- **The saving is larger than the paper's best (31.7%)**, so I checked for leakage: no validation question appears in training, shuffled training labels fall to random mixing exactly, and questions without a near-copy in training still save 50%. The paper uses different averaging and a different pool, so the two figures aren't directly comparable.
 
 See the latest calls:
 ```powershell

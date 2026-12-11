@@ -14,10 +14,14 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from router_training.pool import POOL, oracle  # noqa: E402
+from router_training.embed_queries import path_for  # noqa: E402
+from router_training.pool import BEST_SINGLE, POOL, oracle  # noqa: E402
+from router_training.routers import KNN, choose  # noqa: E402
 from router_training.splits import load_table  # noqa: E402
+from router_training.tune import curve_quality, operating_points, sweep, training_data  # noqa: E402
 
-BEST_SINGLE = "gpt-5"  # highest average accuracy across datasets on training data (checked in main)
+# Settings chosen by cross-validation on training data (router_training.tune). Colours stay with their router.
+ROUTERS = {"kNN": (lambda: KNN(80), "#257de0")}
 INK, MUTED, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 
 
@@ -63,12 +67,71 @@ def table(rows: list[dict], q: pd.DataFrame, scores: pd.DataFrame, costs: pd.Dat
     return "\n".join(lines)
 
 
-def chart(scores: pd.DataFrame, costs: pd.DataFrame, n: int, out: Path) -> None:
+def vs_best_single(row: dict, scores: pd.DataFrame, costs: pd.DataFrame) -> str:
+    """95% bootstrap intervals over questions, pairing the router with Best Single on the same questions."""
+    n, rng = len(scores), np.random.default_rng(0)
+    i = rng.integers(0, n, size=(2000, n))
+    gain = (row["score"] - scores[BEST_SINGLE].to_numpy())[i].mean(axis=1) * 100
+    saving = (1 - row["cost"][i].mean(axis=1) / costs[BEST_SINGLE].to_numpy()[i].mean(axis=1)) * 100
+    (a, b), (c, d) = np.percentile(gain, [2.5, 97.5]), np.percentile(saving, [2.5, 97.5])
+    return f"- **{row['method']}:** accuracy {a:+.1f} to {b:+.1f} points, cost saving {c:.0f}% to {d:.0f}%"
+
+
+def run_routers(emb: np.ndarray, scores: pd.DataFrame, costs: pd.DataFrame) -> tuple[list[dict], dict]:
+    """Table rows at the cross-validated lambdas, and the full curve of every router."""
+    s, c, idx = scores.to_numpy(), costs.to_numpy(), np.arange(len(scores))
+    rows, curves = [], {}
+    train = training_data()
+    for name, (make, _) in ROUTERS.items():
+        ps, pc = make().fit(*train[:3]).predict(emb)
+        curves[name] = sweep(ps, pc, s, c)
+        for point, lam in operating_points(make, *train).items():
+            pick = choose(ps, pc, lam)
+            rows.append({"method": f"{name}, {point}", "score": s[idx, pick], "cost": c[idx, pick]})
+    return rows, curves
+
+
+def by_dataset(rows: list[dict], q: pd.DataFrame, scores: pd.DataFrame) -> str:
+    """Accuracy change against Best Single per dataset: an equal average can hide big wins and losses."""
+    rows = [r for r in rows if "matches" in r["method"]]
+    d = q["dataset"].to_numpy()
+    cols = {BEST_SINGLE: scores[BEST_SINGLE].to_numpy(), **{r["method"].split(",")[0]: r["score"] for r in rows}}
+    acc = pd.DataFrame(cols).groupby(d).mean() * 100
+    header = " | ".join(f"{c} change" for c in acc.columns[1:])
+    lines = [f"| dataset | questions | {BEST_SINGLE} % | {header} |",
+             "|" + "---|" * (len(acc.columns) + 2)]
+    for name, r in acc.iterrows():
+        changes = " | ".join(f"{v - r.iloc[0]:+.1f}" for v in r.iloc[1:])
+        lines.append(f"| {name} | {(d == name).sum()} | {r.iloc[0]:.1f} | {changes} |")
+    return "\n".join(lines)
+
+
+def curve_table(q_train: pd.Series, q_eval: pd.Series, scores: pd.DataFrame, costs: pd.DataFrame, curves: dict) -> str:
+    """Average accuracy between the cheap model's cost and Best Single's, plus a router that only knows the dataset."""
+    s, c = scores.to_numpy(), costs.to_numpy()
+    _, ts, tc, _ = training_data()
+    ds, dc = (pd.DataFrame(x).groupby(q_train.to_numpy()).mean().loc[q_eval].to_numpy() for x in (ts, tc))
+    best = POOL.index(BEST_SINGLE)
+    low, high = c[:, 0].mean(), c[:, best].mean()
+    mix = (s[:, 0].mean() + s[:, best].mean()) / 2
+    lines = ["| router | average accuracy % along the curve |", "|---|---|", f"| Random mix | {mix * 100:.1f} |"]
+    for name, curve in {"Told only the dataset name": sweep(ds, dc, s, c), **curves}.items():
+        lines.append(f"| {name} | {curve_quality(*curve, low, high) * 100:.1f} |")
+    return "\n".join(lines)
+
+
+def chart(scores: pd.DataFrame, costs: pd.DataFrame, rows: list[dict], curves: dict, out: Path) -> None:
     fig, ax = plt.subplots(figsize=(8, 5), dpi=160, facecolor=SURFACE)
     mc, ma = costs[POOL].mean().to_numpy(), scores[POOL].mean().to_numpy()
     xs = np.linspace(mc.min(), mc.max(), 200)
     ax.plot(xs * 1000, [mix_accuracy(x, mc, ma) * 100 for x in xs], color=MUTED, lw=1.5, ls=(0, (4, 2.7)),
             label="Random mix of models", zorder=2)
+    for name, (cost, acc) in curves.items():
+        color = ROUTERS[name][1]
+        ax.plot(cost * 1000, acc * 100, color=color, lw=2, label=f"{name} router", zorder=3, solid_capstyle="round")
+        for r in (r for r in rows if r["method"].startswith(f"{name},")):
+            ax.scatter(r["cost"].mean() * 1000, r["score"].mean() * 100, s=70, color=color, edgecolor=SURFACE,
+                       linewidth=2, zorder=5)
     s, c = oracle(scores, costs)
     points = [*zip(POOL, mc, ma, strict=True), ("Oracle (always picks right)", c.mean(), s.mean())]
     for name, x, y in points:
@@ -79,7 +142,7 @@ def chart(scores: pd.DataFrame, costs: pd.DataFrame, n: int, out: Path) -> None:
         ax.annotate(name + (" (Best Single)" if name == BEST_SINGLE else ""), (x * 1000, y * 100),
                     xytext=(8 if right else -4, -14), textcoords="offset points", color=INK, fontsize=9,
                     ha="left" if right else "right")
-    ax.set_title(f"Quality vs cost on {n:,} validation questions", loc="left", color=INK, fontsize=12, pad=12)
+    ax.set_title(f"Quality vs cost on {len(scores):,} validation questions", loc="left", color=INK, fontsize=12, pad=12)
     ax.set_xlabel("Cost per 1,000 questions, list price ($)", color=MUTED)
     ax.set_ylabel("Accuracy (%)", color=MUTED)
     ax.set_xlim(left=0)
@@ -97,15 +160,23 @@ def chart(scores: pd.DataFrame, costs: pd.DataFrame, n: int, out: Path) -> None:
 def main() -> None:
     q, scores, costs = load_table()
     train, val = q["split"] == "train", q["split"] == "val"
-    by_dataset = scores[train].groupby(q["dataset"]).mean().mean()
-    assert by_dataset.drop("gpt-5-chat").idxmax() == BEST_SINGLE, "Best Single changed: update BEST_SINGLE"
+    train_avg = scores[train].groupby(q["dataset"]).mean().mean()
+    assert train_avg.drop("gpt-5-chat").idxmax() == BEST_SINGLE, "Best Single changed: update BEST_SINGLE"
 
     qv, sv, cv = q[val], scores.loc[val, POOL], costs.loc[val, POOL]
+    rows, curves = run_routers(np.load(path_for(64))[val], sv, cv)
     report = ("# Validation results\n\n"
               f"{val.sum():,} validation questions. Not final: the test split is still closed.\n\n"
-              + table(baselines(qv, sv, cv), qv, sv, cv) + "\n\n![quality vs cost](validation.png)\n")
+              + table(baselines(qv, sv, cv) + rows, qv, sv, cv)
+              + "\n\n95% intervals against Best Single on the same questions:\n\n"
+              + "\n".join(vs_best_single(r, sv, cv) for r in rows)
+              + "\n\n![quality vs cost](validation.png)\n\n"
+              "Dots on a router's curve are the two settings in the table, both picked on training data.\n\n"
+              "## Where the matching setting wins and loses\n\n" + by_dataset(rows, qv, sv)
+              + "\n\n## How much is just recognising the benchmark\n\n"
+              + curve_table(q["dataset"][train], qv["dataset"], sv, cv, curves) + "\n")
     Path("results/validation.md").write_text(report, encoding="utf-8", newline="\n")
-    chart(sv, cv, int(val.sum()), Path("results/validation.png"))
+    chart(sv, cv, rows, curves, Path("results/validation.png"))
     print(report)
 
 

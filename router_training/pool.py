@@ -11,6 +11,7 @@ from router_training.splits import load_table
 
 # Chosen from results/pool.md: cheap, mid, strong.
 POOL = ["qwen3-235b-a22b-2507", "gpt-5", "gemini-2.5-pro"]
+BEST_SINGLE = "gpt-5"  # highest average accuracy across datasets on training data (evaluate.py checks this)
 
 
 def oracle(scores: pd.DataFrame, costs: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
