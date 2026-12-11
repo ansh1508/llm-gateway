@@ -13,7 +13,8 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Day 6: load test against the mock model (results below)
 - [x] Day 7: CI (GitHub Actions: ruff + full tests against real Postgres and Redis)
 - [x] Week 2 day 1: LLMRouterBench flattened into one table; every flagship accuracy and cost matches the paper
-- [ ] Week 2 days 2–7: model pool, splits, baselines, kNN / cluster / logistic routers
+- [x] Week 2 day 2: frozen splits, model pool, query embeddings
+- [ ] Week 2 days 3–7: baselines, kNN / cluster / logistic routers
 - [ ] Week 3: live relabel, `model="auto"`, deploy
 
 ## Run it (Windows)
@@ -105,6 +106,19 @@ The archive is 1.28 GB (6.6 GB unpacked). Its SHA-256 should be `b79f8cde1a6f029
 `load_bench` reads 700 result files into `data/bench.parquet`: 543,732 rows, one per (question, model), with score, cost and tokens. Two runs had ungraded rows and are dropped (one whole SimpleQA re-run of `intern-s1-new`, one MBPP row). It also writes [`results/bench_flagship.md`](results/bench_flagship.md): the main setting the router uses, which is 13 flagship models on 10 datasets, 12,446 questions. All 129 accuracy numbers and 13 cost totals in that table match the paper's Tables 5 and 6 exactly.
 
 Best single model: GPT-5, 65.6% average accuracy at $416 for the whole set. Cheapest: DeepSeek-V3 at $16 (43.3%). No model wins everywhere: Gemini 2.5 Pro and Claude Sonnet 4 lead SWE-Bench (34.6%), where GPT-5 scores 15.8%. That gap is what routing exploits.
+
+### Splits, pool and embeddings
+```powershell
+python -m router_training.splits          # router_training/splits.csv (committed, frozen)
+python -m router_training.pool            # results/pool.md
+python -m router_training.embed_queries   # data/embeddings_64.npy, about 4 minutes on a laptop CPU
+```
+- **Main split:** 8,771 train / 1,831 validation / 1,844 test questions. A question's side comes from a hash of its text, so every model's row and every copy of a question stay together. That matters: 118 questions share their text with another (τ²-Bench repeats one opening line across 49 tasks), and a plain random split would leak them. A test fails if the test set ever changes.
+- **Generalisation split:** leave one dataset out, train on nine and test on the tenth.
+- **Model pool**, chosen on training questions only ([`results/pool.md`](results/pool.md)): `qwen3-235b-a22b-2507` (cheap), `gpt-5` (mid), `gemini-2.5-pro` (strong). It has the best oracle accuracy of any trio, 76.0% against 59.8% for the best single model, and no cheaper model beats any of the three.
+- **Embeddings:** bge-small-en-v1.5 through ONNX Runtime (no PyTorch), first 64 tokens only. With a kNN router on validation data, 64, 128, 256 and 512 tokens routed equally well within noise (about ±1.2 points), but a long prompt takes 27, 53, 87 and 221 ms p95 to embed.
+
+"Best single model" depends on the average used. Averaged over datasets, as the paper does, it is GPT-5. Averaged over questions, GPT-5 and Gemini 2.5 Pro are within about a point of each other, and GPT-5 costs about half as much.
 
 See the latest calls:
 ```powershell
