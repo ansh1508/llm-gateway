@@ -14,7 +14,8 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Day 7: CI (GitHub Actions: ruff + full tests against real Postgres and Redis)
 - [x] Week 2 day 1: LLMRouterBench flattened into one table; every flagship accuracy and cost matches the paper
 - [x] Week 2 day 2: frozen splits, model pool, query embeddings
-- [ ] Week 2 days 3–7: baselines, kNN / cluster / logistic routers
+- [x] Week 2 day 3: baselines, Oracle and the first quality-vs-cost chart
+- [ ] Week 2 days 4–7: kNN / cluster / logistic routers, final test-set results
 - [ ] Week 3: live relabel, `model="auto"`, deploy
 
 ## Run it (Windows)
@@ -119,6 +120,16 @@ python -m router_training.embed_queries   # data/embeddings_64.npy, about 4 minu
 - **Embeddings:** bge-small-en-v1.5 through ONNX Runtime (no PyTorch), first 64 tokens only. With a kNN router on validation data, 64, 128, 256 and 512 tokens routed equally well within noise (about ±1.2 points), but a long prompt takes 27, 53, 87 and 221 ms p95 to embed.
 
 "Best single model" depends on the average used. Averaged over datasets, as the paper does, it is GPT-5. Averaged over questions, GPT-5 and Gemini 2.5 Pro are within about a point of each other, and GPT-5 costs about half as much.
+
+### Evaluation
+`python -m router_training.evaluate` writes [`results/validation.md`](results/validation.md) and this chart:
+
+![Quality vs cost on validation questions](results/validation.png)
+
+How the numbers are kept honest:
+- **Best Single is GPT-5**, by the paper's definition (best average across datasets). It is also the harder baseline: Gemini 2.5 Pro is about as accurate but costs twice as much, so comparing with it would inflate any savings.
+- **Random mix** is the line a router must beat: the accuracy you get by sending random shares of traffic to each model, with no intelligence at all.
+- **The test set stays closed** until the final method is chosen. Settings are tuned by cross-validation inside the training set; development results are on validation.
 
 See the latest calls:
 ```powershell
