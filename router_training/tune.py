@@ -10,7 +10,7 @@ import pandas as pd
 
 from router_training.embed_queries import path_for
 from router_training.pool import BEST_SINGLE, POOL
-from router_training.routers import KNN, choose
+from router_training.routers import KNN, Cluster, choose
 from router_training.splits import load_table
 
 LAMBDAS = np.concatenate([[0], np.geomspace(0.01, 1e4, 300)])  # score per dollar; the last always picks the cheapest
@@ -50,7 +50,10 @@ def training_data():
     return emb[train], scores.loc[train, POOL].to_numpy(), costs.loc[train, POOL].to_numpy(), folds(q["query"][train])
 
 
-CANDIDATES = {f"kNN k={k}": (lambda k=k: KNN(k)) for k in (10, 20, 40, 80, 160, 320)}
+CANDIDATES = {
+    **{f"kNN k={k}": (lambda k=k: KNN(k)) for k in (10, 20, 40, 80, 160, 320)},
+    **{f"cluster n={n}": (lambda n=n: Cluster(n)) for n in (5, 10, 20, 40, 60, 100, 200)},
+}
 
 
 def operating_points(make: Callable, emb, scores, costs, fold) -> dict[str, float]:

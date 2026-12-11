@@ -16,12 +16,12 @@ import pandas as pd  # noqa: E402
 
 from router_training.embed_queries import path_for  # noqa: E402
 from router_training.pool import BEST_SINGLE, POOL, oracle  # noqa: E402
-from router_training.routers import KNN, choose  # noqa: E402
+from router_training.routers import KNN, Cluster, choose  # noqa: E402
 from router_training.splits import load_table  # noqa: E402
 from router_training.tune import curve_quality, operating_points, sweep, training_data  # noqa: E402
 
 # Settings chosen by cross-validation on training data (router_training.tune). Colours stay with their router.
-ROUTERS = {"kNN": (lambda: KNN(80), "#257de0")}
+ROUTERS = {"kNN": (lambda: KNN(80), "#257de0"), "Cluster": (lambda: Cluster(60), "#f47230")}
 INK, MUTED, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 
 

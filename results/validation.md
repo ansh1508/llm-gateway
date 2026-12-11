@@ -10,11 +10,15 @@
 | Oracle (upper bound) | 73.5 | 77.2 | 11.51 | -64 | +16.2 | +19.2 | 0.0 |
 | kNN, matches Best Single | 57.6 | 60.4 | 15.60 | -51 | +0.4 | +2.7 | 15.9 |
 | kNN, best accuracy | 60.9 | 67.0 | 36.70 | +16 | +3.7 | +3.7 | 12.6 |
+| Cluster, matches Best Single | 58.2 | 58.7 | 14.44 | -54 | +1.0 | +3.5 | 15.2 |
+| Cluster, best accuracy | 61.4 | 68.0 | 35.93 | +14 | +4.2 | +4.2 | 12.1 |
 
 95% intervals against Best Single on the same questions:
 
 - **kNN, matches Best Single:** accuracy -1.5 to +2.2 points, cost saving 46% to 55%
 - **kNN, best accuracy:** accuracy +2.2 to +5.3 points, cost saving -22% to -11%
+- **Cluster, matches Best Single:** accuracy -0.8 to +2.8 points, cost saving 50% to 59%
+- **Cluster, best accuracy:** accuracy +2.5 to +5.8 points, cost saving -20% to -9%
 
 ![quality vs cost](validation.png)
 
@@ -22,18 +26,18 @@ Dots on a router's curve are the two settings in the table, both picked on train
 
 ## Where the matching setting wins and loses
 
-| dataset | questions | gpt-5 % | kNN change |
-|---|---|---|---|
-| aime | 10 | 70.0 | +0.0 |
-| arenahard | 117 | 73.1 | -1.3 |
-| gpqa | 26 | 84.6 | -7.7 |
-| hle | 324 | 25.3 | -9.6 |
-| livecodebench | 163 | 82.8 | -2.5 |
-| livemathbench | 16 | 87.5 | +0.0 |
-| mmlupro | 436 | 87.4 | -1.6 |
-| simpleqa | 643 | 45.6 | +8.9 |
-| swe-bench | 75 | 17.3 | +1.3 |
-| tau2 | 21 | 71.4 | -28.6 |
+| dataset | questions | gpt-5 % | kNN change | Cluster change |
+|---|---|---|---|---|
+| aime | 10 | 70.0 | +0.0 | -10.0 |
+| arenahard | 117 | 73.1 | -1.3 | -0.9 |
+| gpqa | 26 | 84.6 | -7.7 | -19.2 |
+| hle | 324 | 25.3 | -9.6 | -7.4 |
+| livecodebench | 163 | 82.8 | -2.5 | -2.5 |
+| livemathbench | 16 | 87.5 | +0.0 | +0.0 |
+| mmlupro | 436 | 87.4 | -1.6 | +0.0 |
+| simpleqa | 643 | 45.6 | +8.9 | +9.2 |
+| swe-bench | 75 | 17.3 | +1.3 | +1.3 |
+| tau2 | 21 | 71.4 | -28.6 | -28.6 |
 
 ## How much is just recognising the benchmark
 
@@ -42,3 +46,4 @@ Dots on a router's curve are the two settings in the table, both picked on train
 | Random mix | 55.0 |
 | Told only the dataset name | 57.5 |
 | kNN | 58.1 |
+| Cluster | 58.3 |

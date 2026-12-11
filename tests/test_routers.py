@@ -1,6 +1,6 @@
 import numpy as np
 
-from router_training.routers import KNN, choose
+from router_training.routers import KNN, Cluster, choose
 from router_training.tune import folds
 
 # Two kinds of question: along x the cheap model is right, along y only the strong one is.
@@ -22,3 +22,10 @@ def test_large_lambda_always_picks_the_cheapest():
 
 def test_copies_of_a_question_share_a_fold():
     assert len(set(folds(["Same question?", " same  QUESTION? ", "same question?"]))) == 1
+
+
+def test_cluster_learns_one_table_per_kind_of_question():
+    router = Cluster(2).fit(EMB, SCORES, COSTS)
+    ps, pc = router.predict(EMB)
+    assert ps.tolist() == SCORES.tolist() and pc.tolist() == COSTS.tolist()
+    assert choose(ps, pc, lam=0.01).tolist() == [0, 0, 1, 1]

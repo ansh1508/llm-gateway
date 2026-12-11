@@ -16,7 +16,8 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Week 2 day 2: frozen splits, model pool, query embeddings
 - [x] Week 2 day 3: baselines, Oracle and the first quality-vs-cost chart
 - [x] Week 2 day 4: kNN router
-- [ ] Week 2 days 5–7: cluster / logistic routers, final test-set results
+- [x] Week 2 day 5: cluster router, compared with kNN
+- [ ] Week 2 days 6–7: logistic router, leave-one-dataset-out, final test-set results
 - [ ] Week 3: live relabel, `model="auto"`, deploy
 
 ## Run it (Windows)
@@ -137,10 +138,21 @@ A router predicts each model's score and cost for a question, then picks the mod
 
 **kNN:** averages the 80 most similar training questions. Predicting cost per question this way clearly beats using each model's average cost, because costs vary so much between questions.
 
-On validation, kNN tuned to match GPT-5 got 57.6% against 57.2% for **51% less cost** (95% interval: accuracy -1.5 to +2.2 points, saving 46% to 55%). Read that with three caveats:
-- **Most of the gain is recognising the benchmark.** A router told only the dataset name captures about 80% of kNN's improvement over random mixing. Real traffic has no dataset label, so expect less there.
-- **The match is an average, not a guarantee per task.** It gains on SimpleQA and loses on HLE and τ²-Bench (tables in [`results/validation.md`](results/validation.md)), and averaged per dataset it is below GPT-5.
-- **The saving is larger than the paper's best (31.7%)**, so I checked for leakage: no validation question appears in training, shuffled training labels fall to random mixing exactly, and questions without a near-copy in training still save 50%. The paper uses different averaging and a different pool, so the two figures aren't directly comparable.
+**Cluster:** groups training questions into 60 clusters with k-means and uses each cluster's average score and cost (the idea behind Avengers, one of the paper's best routers).
+
+| | kNN | Cluster |
+|---|---|---|
+| Average accuracy along the curve, validation | 58.1% | 58.3% |
+| Cost saving at the "matches GPT-5" setting | 51% | 54% |
+| Decision time, p95 (after embedding) | 1.2 ms | 0.1 ms |
+| Size on disk | 13.9 MB | 0.1 MB |
+
+They tie on quality: the difference along the curve is 0.2 points, with a 95% interval of about -0.7 to +1.0. The cluster router is much smaller and its 60-row table can be read by a person. Embedding the question (27 ms p95) dominates the overhead of both.
+
+On validation, kNN tuned to match GPT-5 got 57.6% against 57.2% for **51% less cost** (95% interval: accuracy -1.5 to +2.2 points, saving 46% to 55%). Cluster got 58.2% for **54% less** (accuracy -0.8 to +2.8 points, saving 50% to 59%). Read both with three caveats:
+- **Most of the gain is recognising the benchmark.** A router told only the dataset name captures about three quarters or more of either router's improvement over random mixing. Real traffic has no dataset label, so expect less there.
+- **The match is an average, not a guarantee per task.** Both gain on SimpleQA and lose on HLE, GPQA and τ²-Bench (tables in [`results/validation.md`](results/validation.md)), and averaged per dataset both are below GPT-5.
+- **The saving is larger than the paper's best (31.7%)**, so I checked kNN for leakage: no validation question appears in training, shuffled training labels fall to random mixing exactly, and questions without a near-copy in training still save 50%. The paper uses different averaging and a different pool, so the two figures aren't directly comparable.
 
 See the latest calls:
 ```powershell
