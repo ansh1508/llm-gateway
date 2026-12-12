@@ -27,7 +27,7 @@ def build_router() -> Router:
     failing = set(filter(None, os.getenv("GATEWAY_MOCK_FAIL", "").split(",")))
     model_list = []
     for name, params in MODELS.items():
-        p = {**params, "timeout": 60}
+        p = {**params, "timeout": float(os.getenv("PROVIDER_TIMEOUT_S", "60"))}
         if mock:
             p["mock_response"] = Exception(f"mock failure in {name}") if name in failing else f"mock answer from {name}"
         model_list.append({"model_name": name, "litellm_params": p})

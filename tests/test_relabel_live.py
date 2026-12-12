@@ -29,3 +29,9 @@ def test_a_stand_in_models_answer_is_never_used_as_a_label(monkeypatch):
     with httpx.Client(base_url="http://gateway", transport=httpx.MockTransport(gateway)) as client:
         assert ask(client, "cheap", "cheap-model", "q") == {"ok": True}
         assert ask(client, "strong", "strong-model", "q") is None  # the gateway fell back
+
+
+def test_provider_timeout_can_be_raised(monkeypatch):
+    from gateway.providers import build_router
+    monkeypatch.setenv("PROVIDER_TIMEOUT_S", "240")
+    assert {m["litellm_params"]["timeout"] for m in build_router().model_list} == {240}

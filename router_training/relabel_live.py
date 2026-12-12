@@ -113,7 +113,7 @@ def main() -> None:
         done = {(r["dataset"], r["index"], r["model"]) for r in map(json.loads, OUT.read_text("utf-8").splitlines())}
     headers = {"Authorization": f"Bearer {next(iter(KEYS))}"}
     spent, failed, stopped = 0.0, dict.fromkeys(MODELS, 0), set()
-    with httpx.Client(base_url=args.url, headers=headers, timeout=300) as client, OUT.open("a", encoding="utf-8") as f:
+    with httpx.Client(base_url=args.url, headers=headers, timeout=1800) as client, OUT.open("a", encoding="utf-8") as f:
         for q in questions()[:args.limit]:
             for name in MODELS.keys() - stopped:
                 model = MODELS[name]["model"]

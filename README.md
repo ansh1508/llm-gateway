@@ -205,11 +205,11 @@ A router predicts each model's score and cost for a question, then picks the mod
 **Unseen datasets** ([`results/leave_one_dataset_out.md`](results/leave_one_dataset_out.md), `python -m router_training.leave_one_out`): no router usefully beats random mixing. The "matches GPT-5" setting fails because λ is picked on familiar questions, and the router then sends hard, unfamiliar ones to the cheap model: accuracy drops 15 to 28 points on HLE, GPQA, LiveCodeBench and τ²-Bench. This is why week 3 retrains on labels from the live models. One limit: k, the cluster count and the regularisation were tuned once on training data from all ten datasets; only λ was picked again without the held-out one.
 
 ### Labels from the live models
-`python -m router_training.relabel_live` asks the gateway's own `cheap` and `strong` models 1,000 benchmark questions that can be marked automatically (621 MMLU-Pro, 198 GPQA, 121 LiveMathBench, 60 AIME). It saves each answer as it arrives, carries on where it stopped, and never counts a fallback model's answer. **Not run on live models yet.**
+`python -m router_training.relabel_live` asks the gateway's own `cheap` and `strong` models 1,000 benchmark questions that can be marked automatically (621 MMLU-Pro, 198 GPQA, 121 LiveMathBench, 60 AIME). It saves each answer as it arrives, carries on where it stopped, and never counts a fallback model's answer. **So far only a 10-question trial on the local model; `strong` has not been run.**
 
 Its marking was checked against the benchmark's own scores on about 6,800 recorded answers (`--check`): from Qwen3-235B and Gemini 2.5 Flash: the same mark on 98.5% to 100% of MMLU-Pro and AIME answers, 96% to 98% on LiveMathBench, and 93% to 100% on GPQA. On multiple choice every difference is an answer the benchmark rejected and this accepts, mostly a correct letter written as `\boxed{\text{C}}`. That hardly touches the router's own pool: 3 of its 9,594 multiple-choice marks.
 
-Before running it, start the gateway with `MAX_TOKENS_CAP=8192` and a higher `DAILY_BUDGET_USD` (list price, not real spend), and begin with `--limit 100`.
+Before running it, start the gateway with `MAX_TOKENS_CAP=8192`, `PROVIDER_TIMEOUT_S=240` and a higher `DAILY_BUDGET_USD` (list price, not real spend), and begin with `--limit 100`.
 
 ### The saved router
 `python -m router_training.save_router` writes `gateway/routing/router.npz` (12.5 MB, committed), so the gateway needs neither the benchmark download nor scikit-learn. It holds the training questions' embeddings (not their text), each model's score and cost on them, k, the two λ settings, a version name for the request log, and the embedding model's settings.
