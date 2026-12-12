@@ -115,9 +115,16 @@ async def _handle(req: ChatRequest, row: dict, authorization: str | None, qualit
     if hit:
         row.update(cache_status="exact", chosen_model=hit["chosen_model"], cost_usd=0.0)
         return hit["body"]
+    semantic = await cache.semantic(key_id, request)
+    hit = semantic and await semantic.get()
+    if hit:
+        row.update(cache_status="semantic", chosen_model=hit["chosen_model"], cost_usd=0.0)
+        return hit["body"]
     row["cache_status"] = "miss"
     body = (await _complete(req, row, quality)).model_dump()
     await cache.put(cache_key, {"chosen_model": row["chosen_model"], "body": body})
+    if semantic:
+        await semantic.put(cache_key)
     await auth.add_spend(key_id, row.get("cost_usd") or 0.0)
     return body
 

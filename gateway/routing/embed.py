@@ -32,3 +32,8 @@ def embed(texts: list[str], max_tokens: int = MAX_TOKENS) -> np.ndarray:
         "token_type_ids": np.array([e.type_ids for e in enc], dtype=np.int64),
     })[0][:, 0]  # bge uses the first ([CLS]) token as the sentence vector
     return (out / np.linalg.norm(out, axis=1, keepdims=True)).astype(np.float32)
+
+
+def fits(text: str) -> bool:
+    """True if the whole text is embedded, not just its first MAX_TOKENS tokens."""
+    return not _load(MAX_TOKENS)[0].encode(text).overflowing

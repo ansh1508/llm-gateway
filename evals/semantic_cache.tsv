@@ -1,0 +1,61 @@
+question	paraphrase	near_miss
+What is the capital of Australia?	Which city is Australia's capital?	What is the capital of Austria?
+How do I reverse a list in Python?	What's the way to reverse a Python list?	How do I sort a list in Python?
+When did World War II end?	In what year was the end of World War II?	When did World War II start?
+How many calories are in a banana?	What is the calorie count of a banana?	How many calories are in an avocado?
+What does HTTP status code 404 mean?	What is the meaning of a 404 HTTP status?	What does HTTP status code 403 mean?
+Who wrote Pride and Prejudice?	Who is the author of Pride and Prejudice?	Who wrote Sense and Sensibility?
+How do I undo the last git commit?	What's the command to undo my most recent git commit?	How do I undo the last git push?
+What is the boiling point of water in Celsius?	At what temperature in Celsius does water boil?	What is the boiling point of water in Fahrenheit?
+Is it safe to take ibuprofen on an empty stomach?	Can I take ibuprofen without eating first?	Is it safe to take ibuprofen while pregnant?
+How long does it take to boil an egg?	How many minutes should I boil an egg for?	How long does it take to poach an egg?
+What is the largest planet in the solar system?	Which planet in our solar system is the biggest?	What is the smallest planet in the solar system?
+How do I center a div in CSS?	What's the CSS for centering a div?	How do I hide a div in CSS?
+Why is the sky blue?	What makes the sky look blue?	Why is the sunset red?
+What is the speed of light?	How fast does light travel?	What is the speed of sound?
+How do I convert a string to an integer in Java?	How can I parse an int from a String in Java?	How do I convert an integer to a string in Java?
+What are the symptoms of iron deficiency?	What signs suggest someone lacks iron?	What are the symptoms of vitamin D deficiency?
+How can I improve my credit score?	What are good ways to raise my credit score?	How can I check my credit score?
+What is the population of India?	How many people live in India?	What is the population of Indonesia?
+What is 15% of 240?	How much is 15 percent of 240?	What is 15% of 420?
+How do I delete a branch in git?	What's the command for removing a git branch?	How do I create a branch in git?
+Explain photosynthesis in simple terms	Can you give me an easy explanation of photosynthesis?	Explain cellular respiration in simple terms
+What time zone is New York in?	Which time zone does New York use?	What time zone is Chicago in?
+How do I remove red wine stains from a carpet?	What gets red wine out of carpet?	How do I remove coffee stains from a carpet?
+What is the difference between TCP and UDP?	How do TCP and UDP differ?	What is the difference between TCP and IP?
+Who painted the Mona Lisa?	Which artist painted the Mona Lisa?	Who stole the Mona Lisa?
+How many bones are in the adult human body?	What's the number of bones an adult human has?	How many muscles are in the adult human body?
+What is the chemical symbol for gold?	Which chemical symbol represents gold?	What is the chemical symbol for silver?
+How do I install Docker on Ubuntu?	What are the steps to set up Docker on Ubuntu?	How do I uninstall Docker on Ubuntu?
+Should I invest in stocks when interest rates rise?	Are stocks a good buy when interest rates go up?	Should I invest in stocks when interest rates fall?
+What is the square root of 144?	Find the square root of 144	What is the square root of 169?
+Translate 'good morning' into Spanish	How do you say 'good morning' in Spanish?	Translate 'good night' into Spanish
+How do I reset my iPhone to factory settings?	What's the way to factory reset an iPhone?	How do I reset my iPhone passcode?
+What causes earthquakes?	Why do earthquakes happen?	What causes tsunamis?
+Who won the 2018 FIFA World Cup?	Which country won the World Cup in 2018?	Who won the 2022 FIFA World Cup?
+How do I write a for loop in JavaScript?	What's the syntax of a JavaScript for loop?	How do I write a while loop in JavaScript?
+What foods are high in protein?	Which foods contain a lot of protein?	What foods are low in protein?
+How far is the Moon from the Earth?	What is the distance between the Earth and the Moon?	How far is the Sun from the Earth?
+What is the tallest mountain in the world?	Which mountain is the world's tallest?	What is the tallest mountain in Africa?
+How do I open a CSV file in pandas?	How can I read a CSV using pandas?	How do I save a CSV file in pandas?
+Can dogs eat grapes?	Is it OK for dogs to have grapes?	Can dogs eat apples?
+What does the SQL GROUP BY clause do?	What is GROUP BY for in SQL?	What does the SQL ORDER BY clause do?
+How do I tie a tie?	What are the steps for tying a necktie?	How do I tie a bow tie?
+What is the plural of octopus?	How do you write octopus in the plural?	What is the plural of cactus?
+How much sleep do adults need?	How many hours should an adult sleep?	How much sleep do toddlers need?
+What is inflation in economics?	In economics, what does inflation mean?	What is deflation in economics?
+How do I enable dark mode in VS Code?	How can I switch VS Code to a dark theme?	How do I disable dark mode in VS Code?
+Who discovered penicillin?	Which scientist discovered penicillin?	Who discovered insulin?
+What is the freezing point of ethanol?	At what temperature does ethanol freeze?	What is the boiling point of ethanol?
+How do I make pancakes without eggs?	What's an egg-free pancake recipe?	How do I make pancakes without milk?
+When was the Eiffel Tower built?	What year was the Eiffel Tower constructed?	When was the Empire State Building built?
+What is a closure in programming?	In programming, what does closure mean?	What is a callback in programming?
+Convert 10 miles to kilometers	How many kilometers are 10 miles?	Convert 10 kilometers to miles
+How do I cancel my gym membership?	What's the process for ending a gym membership?	How do I renew my gym membership?
+What is the currency of Japan?	Which currency does Japan use?	What is the currency of China?
+Is a tomato a fruit or a vegetable?	Are tomatoes fruits or vegetables?	Is a cucumber a fruit or a vegetable?
+How do I check which Python version is installed?	What command shows my installed Python version?	How do I update my installed Python version?
+What is the main ingredient in hummus?	Which ingredient is hummus mainly made of?	What is the main ingredient in guacamole?
+Write a haiku about autumn	Compose an autumn haiku	Write a haiku about spring
+Why do cats purr?	What makes cats purr?	Why do cats hiss?
+What is the derivative of sin(x)?	Differentiate sin(x)	What is the integral of sin(x)?

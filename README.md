@@ -21,7 +21,8 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Week 2 day 7: save the winning router as an artifact the gateway can load
 - [ ] Week 3 day 1: retrain the router on the live models' own answers (needs a Gemini key and Ollama)
 - [x] Week 3 day 2: `model="auto"` with a quality setting, every decision logged
-- [ ] Week 3 days 3–7: semantic cache, CI regression gate, deploy, write-up
+- [x] Week 3 day 3: semantic cache, measured and off by default
+- [ ] Week 3 days 4–7: CI regression gate, deploy, write-up
 
 ## Run it (Windows)
 Start Docker Desktop first.
@@ -47,13 +48,13 @@ Or with the OpenAI SDK: `OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="ch
 Or run everything in Docker: `docker compose up -d --build` (the gateway reads `.env` if present).
 
 ## Tests and CI
-`python -m pytest -q` runs 47 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
+`python -m pytest -q` runs 49 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
 
 `.github/workflows/ci.yml` runs `ruff check` and the full suite on Python 3.12 with Postgres and Redis service containers, on every push to `main` and every pull request.
 
 ## Request flow
 1. **Auth and limits:** the key must be in `GATEWAY_KEYS`, else 401. Each key gets `RATE_LIMIT_PER_MIN` requests a minute and `DAILY_BUDGET_USD` of list-price spend per UTC day, else 429. If Redis is down, requests fail with 503 rather than skip the limits.
-2. **Exact cache:** a hash of the whole request. A hit is answered from Redis at $0 and doesn't count against the budget. Responses carry `X-Cache: miss` or `exact`. Failures are never cached.
+2. **Exact cache:** a hash of the whole request. A hit is answered from Redis at $0 and doesn't count against the budget. Responses carry `X-Cache: miss` or `exact`. Failures are never cached. An optional semantic cache comes next, off by default (see below).
 3. **Route**, only for `model="auto"` (see below).
 4. **Provider call** through LiteLLM (see Reliability).
 5. **Log:** one Postgres row per request, whatever happened.
@@ -67,6 +68,22 @@ Ask for `model="auto"` and the gateway picks `cheap` or `strong`. The optional `
 - **Overhead:** 20 ms median, 30 ms p95 (500 benchmark questions, one at a time, on a Windows laptop).
 
 **Not trained for these models yet.** The router learned from Qwen3-235B, GPT-5 and Gemini 2.5 Pro. Until it is retrained on live answers, `cheap` stands in for the first and `strong` for the other two, so the benchmark savings do not apply to live traffic.
+
+## Semantic cache (off by default)
+Set `SEMANTIC_CACHE_THRESHOLD` and a prompt that closely resembles an earlier one is answered from cache (`X-Cache: semantic`). I measured how often that helps and how often it is wrong ([`results/semantic_cache.md`](results/semantic_cache.md), `python -m evals.semantic_cache`):
+
+| similarity needed | paraphrases answered | near misses answered wrongly | benchmark questions matched to a different one |
+|---|---|---|---|
+| 0.90 | 85% | 13% | 2.7% |
+| 0.95 | 38% | 5% | 1.3% |
+| 0.98 | 8% | 3% | 0.3% |
+
+No setting gives many hits without wrong answers, so it is off unless you choose it. To the embedding, "how do I enable dark mode" and "how do I disable dark mode" are nearly the same question. The first two columns come from 60 triples I wrote for this, so treat them as rough; the last uses 6,095 real questions.
+
+Guards, all on when the cache is on:
+- Only single-shot prompts, never conversations.
+- Numbers must match, and prompts over 64 tokens are skipped because the embedding only sees the first 64.
+- Entries are per API key, so a near match can't show one caller an answer to another caller's prompt.
 
 ## Reliability
 Each model gets a 60 s timeout and 2 retries on errors worth retrying (timeouts, 5xx, 429). If a model still fails, the request goes to the other model (`strong` ↔ `cheap`; prompts too long for `cheap` go to `strong`). After 2 failures in a minute, a model is skipped for 60 s, so a broken key stops costing a doomed call. The log records `fallback_used`, `retries` and the model that actually answered.

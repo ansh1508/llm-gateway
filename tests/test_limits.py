@@ -26,7 +26,7 @@ try:
 except Exception as e:
     service_missing(f"Redis not reachable: {e}")
 
-from gateway import auth  # noqa: E402
+from gateway import auth, cache  # noqa: E402
 from gateway.app import app  # noqa: E402
 from tests.conftest import AUTH  # noqa: E402
 
@@ -95,3 +95,35 @@ def test_auto_cache_entries_are_separate_per_quality(client):
         return ask(client, "same question", model="auto", headers={"X-Quality": quality}).headers["X-Cache"]
 
     assert [auto("0"), auto("1"), auto("1")] == ["miss", "miss", "exact"]
+
+
+def test_semantic_cache(client, monkeypatch):
+    q, paraphrase = "How do I install Docker on Ubuntu?", "How do I install Docker on Ubuntu"
+    assert ask(client, q).headers["X-Cache"] == "miss"
+    assert ask(client, paraphrase).headers["X-Cache"] == "miss"  # off by default
+
+    monkeypatch.setattr(cache, "SEMANTIC_THRESHOLD", 0.95)
+    asyncio.run(_flush())
+    first = ask(client, q)
+    second = ask(client, paraphrase)
+    assert second.headers["X-Cache"] == "semantic" and second.json() == first.json()
+    assert ask(client, "Why do cats purr?").headers["X-Cache"] == "miss"
+    assert ask(client, paraphrase, model="cheap").headers["X-Cache"] == "miss"
+    other = {"Authorization": "Bearer other-key"}
+    assert ask(client, "How do I install Docker on Ubuntu ?", headers=other).headers["X-Cache"] == "miss"
+
+
+def test_semantic_cache_skips_what_it_would_get_wrong(client, monkeypatch):
+    monkeypatch.setattr(cache, "SEMANTIC_THRESHOLD", 0.95)
+    ask(client, "Who won the 2018 FIFA World Cup?")
+    assert ask(client, "Who won the 2022 FIFA World Cup?").headers["X-Cache"] == "miss"  # another number
+    long = "Summarise this text. " + "The meeting covered many topics. " * 30
+    ask(client, long + "It ended early.")
+    assert ask(client, long + "It ended late.").headers["X-Cache"] == "miss"  # differs after the embedded part
+
+    def chat(last):
+        messages = [{"role": "user", "content": "Pick one"}, {"role": "assistant", "content": last},
+                    {"role": "user", "content": "Why do cats purr?"}]
+        return client.post("/v1/chat/completions", json={"model": "strong", "messages": messages}).headers["X-Cache"]
+
+    assert [chat("A"), chat("B")] == ["miss", "miss"]  # conversations depend on their history

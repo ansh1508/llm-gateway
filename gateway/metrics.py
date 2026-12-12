@@ -25,8 +25,8 @@ def observe(row: dict) -> None:
         COST.labels(model).inc(row["cost_usd"])
     if row.get("router_overhead_ms") is not None:
         ROUTER_OVERHEAD.observe(row["router_overhead_ms"] / 1000)
-    if row.get("cache_status") == "exact":
-        CACHE_HITS.labels("exact").inc()
+    if row.get("cache_status") in ("exact", "semantic"):
+        CACHE_HITS.labels(row["cache_status"]).inc()
     if row.get("fallback_used"):
         FALLBACKS.labels(row["routed_model"], model).inc()
     if row.get("provider_error"):
