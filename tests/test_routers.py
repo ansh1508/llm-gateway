@@ -1,6 +1,7 @@
 import numpy as np
 
-from router_training.routers import KNN, Cluster, Logistic, choose
+from gateway.routing.router import KNN, choose
+from router_training.routers import Cluster, Logistic
 from router_training.tune import folds
 
 # Two kinds of question: along x the cheap model is right, along y only the strong one is.

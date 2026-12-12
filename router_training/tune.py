@@ -8,9 +8,10 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
+from gateway.routing.router import KNN, choose
 from router_training.embed_queries import path_for
 from router_training.pool import BEST_SINGLE, POOL
-from router_training.routers import KNN, Cluster, Logistic, choose
+from router_training.routers import Cluster, Logistic
 from router_training.splits import load_table
 
 LAMBDAS = np.concatenate([[0], np.geomspace(0.01, 1e4, 300)])  # score per dollar; the last always picks the cheapest

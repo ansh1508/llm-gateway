@@ -18,7 +18,7 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Week 2 day 4: kNN router
 - [x] Week 2 day 5: cluster router, compared with kNN
 - [x] Week 2 day 6: logistic router, leave-one-dataset-out, final test-set results
-- [ ] Week 2 day 7: save the winning router as an artifact the gateway can load
+- [x] Week 2 day 7: save the winning router as an artifact the gateway can load
 - [ ] Week 3: live relabel, `model="auto"`, deploy
 
 ## Run it (Windows)
@@ -45,7 +45,7 @@ Or with the OpenAI SDK: `OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="ch
 Or run everything in Docker: `docker compose up -d --build` (the gateway reads `.env` if present).
 
 ## Tests and CI
-`python -m pytest -q` runs 37 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
+`python -m pytest -q` runs 39 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
 
 `.github/workflows/ci.yml` runs `ruff check` and the full suite on Python 3.12 with Postgres and Redis service containers, on every push to `main` and every pull request.
 
@@ -165,11 +165,18 @@ A router predicts each model's score and cost for a question, then picks the mod
 | Unseen datasets, set to match GPT-5: accuracy vs GPT-5 | -4.6 points | -6.3 points | -4.9 points |
 | Unseen datasets, set to match GPT-5: cost saving | 67% | 62% | 58% |
 | Decision time, p95 (after embedding) | 1.2 ms | 0.1 ms | 1.4 ms |
-| Size on disk | 13.9 MB | 0.1 MB | under 0.1 MB |
+| Size on disk | 12.5 MB | 0.1 MB | under 0.1 MB |
 
-**Why kNN won:** the three are about level on validation, so unseen datasets decided it. There kNN was both more accurate and cheaper than the others at both settings. Cluster is far smaller, but 14 MB and 1 ms are small next to embedding the question (27 ms p95).
+**Why kNN won:** the three are about level on validation, so unseen datasets decided it. There kNN was both more accurate and cheaper than the others at both settings. Cluster is far smaller, but 12.5 MB and 1 ms are small next to embedding the question (27 ms p95).
 
 **Unseen datasets** ([`results/leave_one_dataset_out.md`](results/leave_one_dataset_out.md), `python -m router_training.leave_one_out`): no router usefully beats random mixing. The "matches GPT-5" setting fails because λ is picked on familiar questions, and the router then sends hard, unfamiliar ones to the cheap model: accuracy drops 15 to 28 points on HLE, GPQA, LiveCodeBench and τ²-Bench. This is why week 3 retrains on labels from the live models. One limit: k, the cluster count and the regularisation were tuned once on training data from all ten datasets; only λ was picked again without the held-out one.
+
+### The saved router
+`python -m router_training.save_router` writes `gateway/routing/router.npz` (12.5 MB, committed), so the gateway needs neither the benchmark download nor scikit-learn. It holds the training questions' embeddings (not their text), each model's score and cost on them, k, the two λ settings, a version name for the request log, and the embedding model's settings.
+
+- It is exactly the router in the results table: the script fails unless the saved file makes the same pick as the evaluated router on all 3,675 validation and test questions.
+- `gateway.routing.router.load()` refuses a file built with different embedding settings, since those vectors can't be compared.
+- **The gateway can load it but doesn't route with it yet.** It knows the benchmark's three models, not the live `cheap` and `strong`. Week 3 retrains it on live answers and connects it as `model="auto"`.
 
 ### Next to the paper's routers
 Scored the paper's way: the ten datasets weigh equally, and each router's setting is picked in hindsight.

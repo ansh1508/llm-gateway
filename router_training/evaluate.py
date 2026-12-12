@@ -14,9 +14,10 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from gateway.routing.router import KNN, choose  # noqa: E402
 from router_training.embed_queries import path_for  # noqa: E402
 from router_training.pool import BEST_SINGLE, POOL, oracle  # noqa: E402
-from router_training.routers import KNN, Cluster, Logistic, choose  # noqa: E402
+from router_training.routers import Cluster, Logistic  # noqa: E402
 from router_training.splits import load_table  # noqa: E402
 from router_training.tune import curve_quality, operating_points, sweep, training_data  # noqa: E402
 

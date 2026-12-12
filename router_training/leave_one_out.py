@@ -10,10 +10,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from gateway.routing.router import choose
 from router_training.embed_queries import path_for
 from router_training.evaluate import ROUTERS, by_dataset, table, vs_best_single
 from router_training.pool import BEST_SINGLE, POOL
-from router_training.routers import choose
 from router_training.splits import leave_one_dataset_out, load_table
 from router_training.tune import curve_quality, folds, operating_points, sweep
 
