@@ -1,5 +1,6 @@
 """The kNN router and the rule that picks a model. Used by both router training and the live gateway."""
 import json
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -7,6 +8,9 @@ import numpy as np
 from gateway.routing import embed
 
 ARTIFACT = Path(__file__).with_name("router.npz")  # written by router_training.save_router
+# Gateway model standing in for each benchmark model, until week 3 day 1 retrains on live answers: an artifact trained
+# on live labels names "cheap" and "strong" itself. The benchmark's scores do not describe the live models.
+STAND_IN = {"qwen3-235b-a22b-2507": "cheap", "gpt-5": "strong", "gemini-2.5-pro": "strong"}
 
 
 class KNN:
@@ -47,3 +51,22 @@ def load(path: Path = ARTIFACT) -> tuple[KNN, dict]:
         if meta["embedding"] != embedding_settings():  # vectors from different settings can't be compared
             raise ValueError(f"{path.name} was built with {meta['embedding']}, not {embedding_settings()}: rebuild it")
         return KNN(meta["k"]).fit(f["emb"], f["scores"], f["costs"]), meta
+
+
+current = lru_cache(load)  # the live router, read from disk once
+
+
+def lambda_for(quality: float, balanced: float) -> float:
+    """0 = cheapest, 0.5 = the setting tuned to match the best single model, 1 = quality only."""
+    quality = max(quality, 1e-4)  # 0 would divide by zero; this is already far past "always cheapest"
+    return balanced * (1 - quality) / quality
+
+
+def route(text: str, quality: float) -> dict:
+    """The gateway model for this prompt, plus what the request log needs to audit the decision."""
+    knn, meta = current()
+    lam = lambda_for(quality, meta["lambdas"]["matches Best Single"])
+    scores, costs = knn.predict(embed.embed([text]))
+    picked = meta["models"][choose(scores, costs, lam)[0]]
+    return {"model": STAND_IN.get(picked, picked), "router_version": meta["version"], "lambda": lam,
+            "predicted_scores": json.dumps(dict(zip(meta["models"], scores[0].round(4).tolist(), strict=True)))}

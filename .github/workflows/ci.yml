@@ -34,5 +34,9 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-train.txt  # includes requirements-dev.txt
+      - uses: actions/cache@v4  # the embedding model, 130 MB
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('gateway/routing/embed.py') }}
       - run: ruff check .
       - run: pytest -q -rs

@@ -1,5 +1,6 @@
 """Needs the compose Postgres: docker compose up -d postgres. Skips if it isn't reachable."""
 import asyncio
+import json
 import os
 import uuid
 
@@ -87,3 +88,15 @@ def test_provider_failure_is_logged(client, monkeypatch):
     row = fetch_row(r.headers["X-Request-ID"])
     assert row["status"] == 502 and row["error_type"] == "RuntimeError"
     assert row["chosen_model"].startswith("ollama_chat/") and row["cost_usd"] is None
+
+
+def test_auto_decision_is_logged(client):
+    body = {"model": "auto", "messages": msg()}
+    r = client.post("/v1/chat/completions", json=body, headers={"X-Quality": "1"})
+    assert r.status_code == 200
+    row = fetch_row(r.headers["X-Request-ID"])
+    assert row["requested_model"] == "auto" and row["chosen_model"] == r.headers["X-Chosen-Model"]
+    assert row["router_version"] and row["lambda"] == 0 and row["router_overhead_ms"] > 0
+    scores = json.loads(row["predicted_scores"])
+    assert len(scores) == 3 and all(0 <= s <= 1 for s in scores.values())
+    assert row["conversation_id"]

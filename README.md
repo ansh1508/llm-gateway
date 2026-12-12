@@ -19,7 +19,9 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Week 2 day 5: cluster router, compared with kNN
 - [x] Week 2 day 6: logistic router, leave-one-dataset-out, final test-set results
 - [x] Week 2 day 7: save the winning router as an artifact the gateway can load
-- [ ] Week 3: live relabel, `model="auto"`, deploy
+- [ ] Week 3 day 1: retrain the router on the live models' own answers (needs a Gemini key and Ollama)
+- [x] Week 3 day 2: `model="auto"` with a quality setting, every decision logged
+- [ ] Week 3 days 3–7: semantic cache, CI regression gate, deploy, write-up
 
 ## Run it (Windows)
 Start Docker Desktop first.
@@ -45,15 +47,26 @@ Or with the OpenAI SDK: `OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="ch
 Or run everything in Docker: `docker compose up -d --build` (the gateway reads `.env` if present).
 
 ## Tests and CI
-`python -m pytest -q` runs 39 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
+`python -m pytest -q` runs 47 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
 
 `.github/workflows/ci.yml` runs `ruff check` and the full suite on Python 3.12 with Postgres and Redis service containers, on every push to `main` and every pull request.
 
 ## Request flow
 1. **Auth and limits:** the key must be in `GATEWAY_KEYS`, else 401. Each key gets `RATE_LIMIT_PER_MIN` requests a minute and `DAILY_BUDGET_USD` of list-price spend per UTC day, else 429. If Redis is down, requests fail with 503 rather than skip the limits.
 2. **Exact cache:** a hash of the whole request. A hit is answered from Redis at $0 and doesn't count against the budget. Responses carry `X-Cache: miss` or `exact`. Failures are never cached.
-3. **Provider call** through LiteLLM (see Reliability).
-4. **Log:** one Postgres row per request, whatever happened.
+3. **Route**, only for `model="auto"` (see below).
+4. **Provider call** through LiteLLM (see Reliability).
+5. **Log:** one Postgres row per request, whatever happened.
+
+## Automatic routing
+Ask for `model="auto"` and the gateway picks `cheap` or `strong`. The optional `X-Quality` header, 0 to 1, sets the trade-off: 0 is cheapest, 1 is quality only, and the default 0.5 is the setting tuned to match the best single model.
+
+- **A conversation stays on one model.** Routing always uses the first user message, which clients resend every turn, so no state is stored. Changing `X-Quality` partway can change the model, and so can a fallback for that one turn.
+- **Every decision is logged:** router version, λ, the predicted score of each candidate and the time taken. `X-Chosen-Model` on the response says which model answered.
+- **A broken router never costs an answer:** the request goes to `strong`.
+- **Overhead:** 20 ms median, 30 ms p95 (500 benchmark questions, one at a time, on a Windows laptop).
+
+**Not trained for these models yet.** The router learned from Qwen3-235B, GPT-5 and Gemini 2.5 Pro. Until it is retrained on live answers, `cheap` stands in for the first and `strong` for the other two, so the benchmark savings do not apply to live traffic.
 
 ## Reliability
 Each model gets a 60 s timeout and 2 retries on errors worth retrying (timeouts, 5xx, 429). If a model still fails, the request goes to the other model (`strong` ↔ `cheap`; prompts too long for `cheap` go to `strong`). After 2 failures in a minute, a model is skipped for 60 s, so a broken key stops costing a doomed call. The log records `fallback_used`, `retries` and the model that actually answered.
@@ -176,7 +189,7 @@ A router predicts each model's score and cost for a question, then picks the mod
 
 - It is exactly the router in the results table: the script fails unless the saved file makes the same pick as the evaluated router on all 3,675 validation and test questions.
 - `gateway.routing.router.load()` refuses a file built with different embedding settings, since those vectors can't be compared.
-- **The gateway can load it but doesn't route with it yet.** It knows the benchmark's three models, not the live `cheap` and `strong`. Week 3 retrains it on live answers and connects it as `model="auto"`.
+- `model="auto"` uses it (see Automatic routing), with live models standing in for the benchmark's three until it is retrained.
 
 ### Next to the paper's routers
 Scored the paper's way: the ten datasets weigh equally, and each router's setting is picked in hindsight.

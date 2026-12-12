@@ -88,3 +88,10 @@ def test_cache_hit_does_not_spend_budget(client, monkeypatch):
     for _ in range(3):
         assert ask(client, "cached").headers["X-Cache"] == "exact"
     assert ask(client).status_code == 200  # still under budget: hits cost nothing
+
+
+def test_auto_cache_entries_are_separate_per_quality(client):
+    def auto(quality):
+        return ask(client, "same question", model="auto", headers={"X-Quality": quality}).headers["X-Cache"]
+
+    assert [auto("0"), auto("1"), auto("1")] == ["miss", "miss", "exact"]
