@@ -107,6 +107,8 @@ def main() -> None:
               + "\n\n## Next to the paper's published routers\n\n"
               "Scored the paper's way: the ten datasets weigh equally, and each router's setting is picked in "
               "hindsight on the scored questions. That flatters every row, so these are not the headline numbers.\n\n"
+              "This project's CostSave here is unstable: the same sum on validation questions gave 14%, not 54%. Small "
+              "datasets (4 AIME and 13 LiveMathBench test questions) each carry a tenth of the weight.\n\n"
               + paper_table(*paper_style(ps, pc, qh, sh, ch))
               + "\n\nN/A: never reaches GPT-5's accuracy. Paper rows are worked out from Tables 12 and 13 of "
               "[arXiv 2601.07206](https://arxiv.org/abs/2601.07206); its text quotes a best CostSave of 31.7%. "

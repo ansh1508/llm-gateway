@@ -17,7 +17,8 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Week 2 day 3: baselines, Oracle and the first quality-vs-cost chart
 - [x] Week 2 day 4: kNN router
 - [x] Week 2 day 5: cluster router, compared with kNN
-- [ ] Week 2 days 6–7: logistic router, leave-one-dataset-out, final test-set results
+- [x] Week 2 day 6: logistic router, leave-one-dataset-out, final test-set results
+- [ ] Week 2 day 7: save the winning router as an artifact the gateway can load
 - [ ] Week 3: live relabel, `model="auto"`, deploy
 
 ## Run it (Windows)
@@ -44,7 +45,7 @@ Or with the OpenAI SDK: `OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="ch
 Or run everything in Docker: `docker compose up -d --build` (the gateway reads `.env` if present).
 
 ## Tests and CI
-`python -m pytest -q` runs 19 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
+`python -m pytest -q` runs 37 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
 
 `.github/workflows/ci.yml` runs `ruff check` and the full suite on Python 3.12 with Postgres and Redis service containers, on every push to `main` and every pull request.
 
@@ -123,36 +124,65 @@ python -m router_training.embed_queries   # data/embeddings_64.npy, about 4 minu
 
 "Best single model" depends on the average used. Averaged over datasets, as the paper does, it is GPT-5. Averaged over questions, GPT-5 and Gemini 2.5 Pro are within about a point of each other, and GPT-5 costs about half as much.
 
-### Evaluation
-`python -m router_training.evaluate` writes [`results/validation.md`](results/validation.md) and this chart:
+### Results
+The kNN router on 1,844 test questions, scored once, after the choice of router was committed ([`results/test.md`](results/test.md)):
 
-![Quality vs cost on validation questions](results/validation.png)
+| method | accuracy | cost per 1k | CostSave (95% interval) | PerfGain (95% interval) | gap to Oracle |
+|---|---|---|---|---|---|
+| Always cheap (`qwen3-235b-a22b-2507`) | 53.7% | $1.26 | 96% | -4.9% | 20.6 points |
+| Always GPT-5 (Best Single) | 56.5% | $32.57 | 0 | 0 | 17.8 points |
+| Always strong (`gemini-2.5-pro`) | 57.8% | $61.85 | -90% | +2.4% | 16.5 points |
+| **kNN router, set to match GPT-5** | **59.5%** | **$14.84** | **54% (51 to 58)** | **+5.3% (2.0 to 8.6)** | 14.8 points |
+| kNN router, set for accuracy | 61.5% | $38.66 | -19% (-24 to -14) | +8.9% (5.8 to 12.1) | 12.8 points |
+| Oracle (always picks right) | 74.2% | $11.74 | 64% | +31.5% | 0 |
 
-How the numbers are kept honest:
-- **Best Single is GPT-5**, by the paper's definition (best average across datasets). It is also the harder baseline: Gemini 2.5 Pro is about as accurate but costs twice as much, so comparing with it would inflate any savings.
+CostSave and PerfGain are relative to always using GPT-5.
+
+![Quality vs cost on test questions](results/test.png)
+
+**Read this with the headline number:**
+- **It only holds for kinds of questions the router was trained on.** Trained on nine datasets and tested on the tenth, the same setting saves 67% but loses 4.6 points of accuracy, and does no better than sending random shares of traffic to each model. Details below.
+- **Most of the gain is recognising the benchmark.** A router told only the dataset name gets about three quarters of kNN's improvement over random mixing. Real traffic has no dataset label.
+- **It is an average, not a guarantee per task.** On the test set it gains 11.7 points on SimpleQA, a third of the questions, and loses 6.4 on HLE and 10.3 on τ²-Bench.
+
+### How the numbers are kept honest
+- **Best Single is GPT-5**, by the paper's definition (best average across datasets). Gemini 2.5 Pro is about as accurate but costs twice as much, so comparing with it would inflate the saving.
 - **Random mix** is the line a router must beat: the accuracy you get by sending random shares of traffic to each model, with no intelligence at all.
-- **The test set stays closed** until the final method is chosen. Settings are tuned by cross-validation inside the training set; development results are on validation.
+- **Settings come from training data only**, by 5-fold cross-validation (`python -m router_training.tune`). Routers were compared on validation and leave-one-dataset-out, and nothing was tuned after the test set was scored.
+- **The saving is larger than the paper's best (31.7%)**, so kNN was checked for leakage on validation: no validation question appears in training, shuffled training labels fall to random mixing exactly, and questions without a near-copy in training still save 50%.
 
 ### Routers
-A router predicts each model's score and cost for a question, then picks the model with the highest `predicted score - λ × predicted cost`. λ = 0 means quality only; a larger λ saves money. Sweeping λ draws the curve. Settings come from 5-fold cross-validation on training data (`python -m router_training.tune`).
+A router predicts each model's score and cost for a question, then picks the model with the highest `predicted score - λ × predicted cost`. λ = 0 means quality only; a larger λ saves money. Sweeping λ draws the curve.
 
-**kNN:** averages the 80 most similar training questions. Predicting cost per question this way clearly beats using each model's average cost, because costs vary so much between questions.
+- **kNN:** averages the 80 most similar training questions.
+- **Cluster:** groups training questions into 60 clusters with k-means and uses each cluster's averages (the idea behind Avengers, one of the paper's best routers).
+- **Logistic:** one logistic regression per model for P(correct), and a ridge regression for cost. A tie on ArenaHard (score 0.5) counts as half right and half wrong.
 
-**Cluster:** groups training questions into 60 clusters with k-means and uses each cluster's average score and cost (the idea behind Avengers, one of the paper's best routers).
+| | kNN | Cluster | Logistic |
+|---|---|---|---|
+| Accuracy along the curve, validation (random mix 55.0%) | 58.1% | 58.3% | 57.6% |
+| Accuracy along the curve, **unseen datasets** (random mix 56.3%) | **56.5%** | 55.1% | 55.5% |
+| Unseen datasets, set to match GPT-5: accuracy vs GPT-5 | -4.6 points | -6.3 points | -4.9 points |
+| Unseen datasets, set to match GPT-5: cost saving | 67% | 62% | 58% |
+| Decision time, p95 (after embedding) | 1.2 ms | 0.1 ms | 1.4 ms |
+| Size on disk | 13.9 MB | 0.1 MB | under 0.1 MB |
 
-| | kNN | Cluster |
+**Why kNN won:** the three are about level on validation, so unseen datasets decided it. There kNN was both more accurate and cheaper than the others at both settings. Cluster is far smaller, but 14 MB and 1 ms are small next to embedding the question (27 ms p95).
+
+**Unseen datasets** ([`results/leave_one_dataset_out.md`](results/leave_one_dataset_out.md), `python -m router_training.leave_one_out`): no router usefully beats random mixing. The "matches GPT-5" setting fails because λ is picked on familiar questions, and the router then sends hard, unfamiliar ones to the cheap model: accuracy drops 15 to 28 points on HLE, GPQA, LiveCodeBench and τ²-Bench. This is why week 3 retrains on labels from the live models. One limit: k, the cluster count and the regularisation were tuned once on training data from all ten datasets; only λ was picked again without the held-out one.
+
+### Next to the paper's routers
+Scored the paper's way: the ten datasets weigh equally, and each router's setting is picked in hindsight.
+
+| router | PerfGain | CostSave |
 |---|---|---|
-| Average accuracy along the curve, validation | 58.1% | 58.3% |
-| Cost saving at the "matches GPT-5" setting | 51% | 54% |
-| Decision time, p95 (after embedding) | 1.2 ms | 0.1 ms |
-| Size on disk | 13.9 MB | 0.1 MB |
+| **kNN, this project, test (validation)** | +7.0% (+5.0%) | 54% (14%) |
+| Avengers-Pro | +4.0% | 30.5% |
+| GraphRouter (PF) | +2.8% | -19.7% |
+| RouteLLM | +2.6% | 11.4% |
+| FrugalGPT, HybridLLM, OpenRouter | -9.5%, -12.7%, -24.7% | never match GPT-5 |
 
-They tie on quality: the difference along the curve is 0.2 points, with a 95% interval of about -0.7 to +1.0. The cluster router is much smaller and its 60-row table can be read by a person. Embedding the question (27 ms p95) dominates the overhead of both.
-
-On validation, kNN tuned to match GPT-5 got 57.6% against 57.2% for **51% less cost** (95% interval: accuracy -1.5 to +2.2 points, saving 46% to 55%). Cluster got 58.2% for **54% less** (accuracy -0.8 to +2.8 points, saving 50% to 59%). Read both with three caveats:
-- **Most of the gain is recognising the benchmark.** A router told only the dataset name captures about three quarters or more of either router's improvement over random mixing. Real traffic has no dataset label, so expect less there.
-- **The match is an average, not a guarantee per task.** Both gain on SimpleQA and lose on HLE, GPQA and τ²-Bench (tables in [`results/validation.md`](results/validation.md)), and averaged per dataset both are below GPT-5.
-- **The saving is larger than the paper's best (31.7%)**, so I checked kNN for leakage: no validation question appears in training, shuffled training labels fall to random mixing exactly, and questions without a near-copy in training still save 50%. The paper uses different averaging and a different pool, so the two figures aren't directly comparable.
+**This is not a ranking.** The paper averages five random 30% test splits, has 13 candidate models (some routers use two) and uses a much larger embedding model. This project has one 15% split and three models. With datasets weighted equally, 4 AIME questions count as much as 652 SimpleQA ones, which is why this project's CostSave swings from 14% to 54% between splits. Paper rows are worked out from its Tables 12 and 13; its text quotes 31.7% as the best CostSave.
 
 See the latest calls:
 ```powershell
