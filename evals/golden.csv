@@ -7,10 +7,10 @@ What is the capital of Italy?,icontains:rome
 What is 7 times 8?,regex:\b56\b
 What is 144 divided by 12?,regex:\b12\b
 What is 25% of 200?,regex:\b50\b
-What is the square root of 81?,regex:(?i)\b9\b|nine
+What is the square root of 81?,regex:\b9\b|[Nn]ine
 What is 123 plus 456?,regex:\b579\b
 What is 2 to the power of 10?,"regex:1,?024"
-How many sides does a hexagon have?,regex:(?i)\b6\b|six
+How many sides does a hexagon have?,regex:\b6\b|[Ss]ix
 How many minutes are in 3 hours?,regex:\b180\b
 How many days are in a leap year?,regex:\b366\b
 Solve for x: 2x + 6 = 20,regex:\b7\b
@@ -20,13 +20,13 @@ What is the chemical formula of water?,regex:H2O|H₂O
 Which planet is known as the Red Planet?,icontains:mars
 Which is the largest planet in the solar system?,icontains:jupiter
 Which planet is closest to the Sun?,icontains:mercury
-Which gas do plants absorb for photosynthesis?,regex:(?i)carbon dioxide|CO2|CO₂
+Which gas do plants absorb for photosynthesis?,regex:[Cc]arbon [Dd]ioxide|CO2|CO₂
 Which organ pumps blood around the human body?,icontains:heart
-At what temperature in Celsius does water freeze at sea level?,regex:(?i)\b0\b|zero
+At what temperature in Celsius does water freeze at sea level?,regex:\b0\b|[Zz]ero
 How many chromosomes does a typical human cell have?,regex:\b46\b
 Who wrote Romeo and Juliet?,icontains:shakespeare
 Who wrote the novel 1984?,icontains:orwell
-Who painted the Mona Lisa?,regex:(?i)da vinci|leonardo
+Who painted the Mona Lisa?,regex:[Dd]a Vinci|Leonardo
 Who developed the theory of general relativity?,icontains:einstein
 Who was the first person to walk on the Moon?,icontains:armstrong
 In which year did World War II end?,regex:\b1945\b
@@ -43,9 +43,9 @@ Translate the word 'thank you' into French.,icontains:merci
 What is the plural of 'mouse' (the animal)?,icontains:mice
 What is the opposite of 'hot'?,icontains:cold
 Which Python keyword defines a function?,contains:def
-"In Python, what does len('hello') return?",regex:(?i)\b5\b|five
+"In Python, what does len('hello') return?",regex:\b5\b|[Ff]ive
 Which HTTP status code means 'Not Found'?,regex:\b404\b
 What does CPU stand for?,icontains:central processing unit
 Which SQL keyword sorts the results of a query?,icontains:order by
-What is the binary number 1010 in decimal?,regex:(?i)\b10\b|ten
+What is the binary number 1010 in decimal?,regex:\b10\b|\b[Tt]en\b
 "Which data structure is first in, first out: a stack or a queue?",icontains:queue
