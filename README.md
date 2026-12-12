@@ -19,10 +19,11 @@ Costs shown by the gateway are **list-price costs** (what the call would cost at
 - [x] Week 2 day 5: cluster router, compared with kNN
 - [x] Week 2 day 6: logistic router, leave-one-dataset-out, final test-set results
 - [x] Week 2 day 7: save the winning router as an artifact the gateway can load
-- [ ] Week 3 day 1: retrain the router on the live models' own answers (needs a Gemini key and Ollama)
+- [ ] Week 3 day 1: retrain the router on the live models' own answers (question runner ready; the run needs a Gemini key and Ollama)
 - [x] Week 3 day 2: `model="auto"` with a quality setting, every decision logged
 - [x] Week 3 day 3: semantic cache, measured and off by default
-- [ ] Week 3 days 4–7: CI regression gate, deploy, write-up
+- [x] Week 3 day 4: router regression gate and golden set in CI
+- [ ] Week 3 days 5–7: deploy, write-up
 
 ## Run it (Windows)
 Start Docker Desktop first.
@@ -48,9 +49,11 @@ Or with the OpenAI SDK: `OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="ch
 Or run everything in Docker: `docker compose up -d --build` (the gateway reads `.env` if present).
 
 ## Tests and CI
-`python -m pytest -q` runs 49 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
+`python -m pytest -q` runs 60 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
 
-`.github/workflows/ci.yml` runs `ruff check` and the full suite on Python 3.12 with Postgres and Redis service containers, on every push to `main` and every pull request.
+`.github/workflows/ci.yml` runs `ruff check` and the full suite on Python 3.12 with Postgres and Redis service containers, on every push to `main` and every pull request. Two more checks run there:
+- **Router regression gate** (`python -m evals.router_gate`): scores the committed router on the frozen test split and fails if accuracy or CostSave is more than 1 point below `main` (now 59.5% and 54.4%). It compares with `main`'s own copy of the numbers, so a pull request can't lower its own bar.
+- **Golden set** (`evals/golden.csv`): 50 known questions sent through a running gateway with `model="auto"`, using promptfoo. Both models are a small Ollama model on the GitHub runner, so the answers are real and free. It passes at 90%; the first clean run scored 96%. It checks that the gateway works end to end, not that routing is good: both tiers are the same model there.
 
 ## Request flow
 1. **Auth and limits:** the key must be in `GATEWAY_KEYS`, else 401. Each key gets `RATE_LIMIT_PER_MIN` requests a minute and `DAILY_BUDGET_USD` of list-price spend per UTC day, else 429. If Redis is down, requests fail with 503 rather than skip the limits.
@@ -200,6 +203,13 @@ A router predicts each model's score and cost for a question, then picks the mod
 **Why kNN won:** the three are about level on validation, so unseen datasets decided it. There kNN was both more accurate and cheaper than the others at both settings. Cluster is far smaller, but 12.5 MB and 1 ms are small next to embedding the question (27 ms p95).
 
 **Unseen datasets** ([`results/leave_one_dataset_out.md`](results/leave_one_dataset_out.md), `python -m router_training.leave_one_out`): no router usefully beats random mixing. The "matches GPT-5" setting fails because λ is picked on familiar questions, and the router then sends hard, unfamiliar ones to the cheap model: accuracy drops 15 to 28 points on HLE, GPQA, LiveCodeBench and τ²-Bench. This is why week 3 retrains on labels from the live models. One limit: k, the cluster count and the regularisation were tuned once on training data from all ten datasets; only λ was picked again without the held-out one.
+
+### Labels from the live models
+`python -m router_training.relabel_live` asks the gateway's own `cheap` and `strong` models 1,000 benchmark questions that can be marked automatically (621 MMLU-Pro, 198 GPQA, 121 LiveMathBench, 60 AIME). It saves each answer as it arrives, carries on where it stopped, and never counts a fallback model's answer. **Not run on live models yet.**
+
+Its marking was checked against the benchmark's own scores on about 6,800 recorded answers (`--check`): from Qwen3-235B and Gemini 2.5 Flash: the same mark on 98.5% to 100% of MMLU-Pro and AIME answers, 96% to 98% on LiveMathBench, and 93% to 100% on GPQA. On multiple choice every difference is an answer the benchmark rejected and this accepts, mostly a correct letter written as `\boxed{\text{C}}`. That hardly touches the router's own pool: 3 of its 9,594 multiple-choice marks.
+
+Before running it, start the gateway with `MAX_TOKENS_CAP=8192` and a higher `DAILY_BUDGET_USD` (list price, not real spend), and begin with `--limit 100`.
 
 ### The saved router
 `python -m router_training.save_router` writes `gateway/routing/router.npz` (12.5 MB, committed), so the gateway needs neither the benchmark download nor scikit-learn. It holds the training questions' embeddings (not their text), each model's score and cost on them, k, the two λ settings, a version name for the request log, and the embedding model's settings.

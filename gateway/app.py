@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import logging
+import os
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -19,7 +20,8 @@ from gateway import auth, cache, logging_db, metrics, redis_store  # noqa: E402
 from gateway.providers import MODELS, build_router  # noqa: E402
 from gateway.routing.router import route  # noqa: E402
 
-MAX_TOKENS_CAP = 1024  # reasoning models can write very long answers; keeps free-tier quota safe
+# Reasoning models can write very long answers; keeps free-tier quota safe. Raise it for router_training.relabel_live.
+MAX_TOKENS_CAP = int(os.getenv("MAX_TOKENS_CAP", "1024"))
 
 log = logging.getLogger("gateway")
 router = build_router()
