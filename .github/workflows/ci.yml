@@ -40,3 +40,43 @@ jobs:
           key: hf-${{ hashFiles('gateway/routing/embed.py') }}
       - run: ruff check .
       - run: pytest -q -rs
+      - name: Router regression gate (against main's numbers, so a PR can't edit its own baseline)
+        run: |
+          git fetch --depth 1 origin main
+          git worktree add ../main FETCH_HEAD
+          python -m evals.router_gate --against ../main/evals
+
+  golden:  # real answers, end to end, for free: both gateway models are a small Ollama model on the runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CHEAP_MODEL: ollama_chat/qwen2.5:3b
+      STRONG_MODEL: ollama_chat/qwen2.5:3b
+      GATEWAY_KEYS: golden:golden-key
+      OPENAI_API_KEY: golden-key  # promptfoo's name for the gateway's key
+      PROMPTFOO_PASS_RATE_THRESHOLD: "90"
+      PROMPTFOO_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('gateway/routing/embed.py') }}
+      - run: pip install -r requirements.txt
+      - run: |
+          docker run -d --name ollama -p 11434:11434 ollama/ollama
+          timeout 60 sh -c 'until docker exec ollama ollama list; do sleep 1; done'
+          docker exec ollama ollama pull qwen2.5:3b
+      - run: |
+          uvicorn gateway.app:app --port 8000 > gateway.log 2>&1 &
+          timeout 120 sh -c 'until curl -sf http://127.0.0.1:8000/health; do sleep 1; done'
+      - run: npx --yes promptfoo@0.127.0 eval -c evals/promptfooconfig.yaml --no-cache -j 2
+      - if: failure()
+        run: tail -50 gateway.log

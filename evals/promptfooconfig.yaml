@@ -1,0 +1,12 @@
+# 50 known questions through a running gateway with model="auto".
+#   $env:OPENAI_API_KEY="<a secret from GATEWAY_KEYS>"; npx promptfoo@0.127.0 eval -c evals/promptfooconfig.yaml
+description: Golden set through the gateway
+prompts:
+  - "Answer with only the final answer, no explanation.\n\n{{question}}"
+providers:
+  - id: openai:chat:auto
+    config:
+      apiBaseUrl: http://127.0.0.1:8000/v1
+      temperature: 0
+      max_tokens: 100
+tests: file://golden.csv
