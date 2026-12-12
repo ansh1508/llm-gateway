@@ -2,6 +2,7 @@ import hashlib
 
 import pandas as pd
 
+from router_training.leave_one_out import without_copies
 from router_training.pool import oracle
 from router_training.splits import leave_one_dataset_out, load_splits, split_of
 
@@ -26,6 +27,12 @@ def test_leave_one_dataset_out_never_trains_on_the_held_out_dataset():
     for name, train, test in folds:
         assert name not in set(splits[train]["dataset"]) and set(splits[test]["dataset"]) == {name}
         assert (train ^ test).all()
+
+
+def test_copies_of_held_out_questions_leave_the_training_set():
+    queries = pd.Series(["Same question?", " same  QUESTION? ", "Another one"])
+    held = pd.Series([True, False, False])
+    assert without_copies(queries, ~held, held).tolist() == [False, False, True]
 
 
 def test_oracle_takes_cheapest_model_with_the_best_score():

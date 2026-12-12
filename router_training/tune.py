@@ -10,7 +10,7 @@ import pandas as pd
 
 from router_training.embed_queries import path_for
 from router_training.pool import BEST_SINGLE, POOL
-from router_training.routers import KNN, Cluster, choose
+from router_training.routers import KNN, Cluster, Logistic, choose
 from router_training.splits import load_table
 
 LAMBDAS = np.concatenate([[0], np.geomspace(0.01, 1e4, 300)])  # score per dollar; the last always picks the cheapest
@@ -53,6 +53,8 @@ def training_data():
 CANDIDATES = {
     **{f"kNN k={k}": (lambda k=k: KNN(k)) for k in (10, 20, 40, 80, 160, 320)},
     **{f"cluster n={n}": (lambda n=n: Cluster(n)) for n in (5, 10, 20, 40, 60, 100, 200)},
+    **{f"logistic {a}, cost {b}": (lambda a=a, b=b: Logistic(a, b))
+       for a in (0.3, 1, 3, 10) for b in (1, 10, 30, 100, 300)},
 }
 
 
@@ -71,13 +73,13 @@ def main() -> None:
     emb, scores, costs, fold = training_data()
     best = POOL.index(BEST_SINGLE)
     low, high = costs[:, 0].mean(), costs[:, best].mean()
-    print(f"{'router':<16} {'curve quality %':>15} {'same, flat costs':>17} {'best accuracy %':>16}")
+    print(f"{'router':<22} {'curve quality %':>15} {'same, flat costs':>17} {'best accuracy %':>16}")
     for name, make in CANDIDATES.items():
         ps, pc = out_of_fold(make, emb, scores, costs, fold)
         c, a = sweep(ps, pc, scores, costs)
         cf, af = sweep(ps, np.broadcast_to(costs.mean(axis=0), pc.shape), scores, costs)
         quality, flat = curve_quality(c, a, low, high), curve_quality(cf, af, low, high)
-        print(f"{name:<16} {quality:>15.2%} {flat:>17.2%} {a.max():>16.2%}")
+        print(f"{name:<22} {quality:>15.2%} {flat:>17.2%} {a.max():>16.2%}")
 
 
 if __name__ == "__main__":

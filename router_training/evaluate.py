@@ -2,7 +2,7 @@
 
     python -m router_training.evaluate      # writes results/validation.md and results/validation.png
 
-Development results come from the validation split. The test split stays closed until the final method is chosen.
+Development results come from the validation split. The winner's test results come from router_training.final.
 Accuracy and cost are averages over questions; "dataset avg" weights the ten datasets equally, as the paper does.
 """
 from pathlib import Path
@@ -16,12 +16,15 @@ import pandas as pd  # noqa: E402
 
 from router_training.embed_queries import path_for  # noqa: E402
 from router_training.pool import BEST_SINGLE, POOL, oracle  # noqa: E402
-from router_training.routers import KNN, Cluster, choose  # noqa: E402
+from router_training.routers import KNN, Cluster, Logistic, choose  # noqa: E402
 from router_training.splits import load_table  # noqa: E402
 from router_training.tune import curve_quality, operating_points, sweep, training_data  # noqa: E402
 
 # Settings chosen by cross-validation on training data (router_training.tune). Colours stay with their router.
-ROUTERS = {"kNN": (lambda: KNN(80), "#257de0"), "Cluster": (lambda: Cluster(60), "#f47230")}
+ROUTERS = {"kNN": (lambda: KNN(80), "#257de0"), "Cluster": (lambda: Cluster(60), "#f47230"),
+           "Logistic": (lambda: Logistic(3, 10), "#00b894")}
+# Level with the others on validation, and the best on unseen datasets (results/leave_one_dataset_out.md).
+WINNER = "kNN"
 INK, MUTED, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 
 
@@ -77,12 +80,14 @@ def vs_best_single(row: dict, scores: pd.DataFrame, costs: pd.DataFrame) -> str:
     return f"- **{row['method']}:** accuracy {a:+.1f} to {b:+.1f} points, cost saving {c:.0f}% to {d:.0f}%"
 
 
-def run_routers(emb: np.ndarray, scores: pd.DataFrame, costs: pd.DataFrame) -> tuple[list[dict], dict]:
+def run_routers(emb: np.ndarray, scores: pd.DataFrame, costs: pd.DataFrame,
+                names: tuple = tuple(ROUTERS)) -> tuple[list[dict], dict]:
     """Table rows at the cross-validated lambdas, and the full curve of every router."""
     s, c, idx = scores.to_numpy(), costs.to_numpy(), np.arange(len(scores))
     rows, curves = [], {}
     train = training_data()
-    for name, (make, _) in ROUTERS.items():
+    for name in names:
+        make = ROUTERS[name][0]
         ps, pc = make().fit(*train[:3]).predict(emb)
         curves[name] = sweep(ps, pc, s, c)
         for point, lam in operating_points(make, *train).items():
@@ -120,7 +125,8 @@ def curve_table(q_train: pd.Series, q_eval: pd.Series, scores: pd.DataFrame, cos
     return "\n".join(lines)
 
 
-def chart(scores: pd.DataFrame, costs: pd.DataFrame, rows: list[dict], curves: dict, out: Path) -> None:
+def chart(scores: pd.DataFrame, costs: pd.DataFrame, rows: list[dict], curves: dict, out: Path,
+          split: str = "validation") -> None:
     fig, ax = plt.subplots(figsize=(8, 5), dpi=160, facecolor=SURFACE)
     mc, ma = costs[POOL].mean().to_numpy(), scores[POOL].mean().to_numpy()
     xs = np.linspace(mc.min(), mc.max(), 200)
@@ -142,7 +148,7 @@ def chart(scores: pd.DataFrame, costs: pd.DataFrame, rows: list[dict], curves: d
         ax.annotate(name + (" (Best Single)" if name == BEST_SINGLE else ""), (x * 1000, y * 100),
                     xytext=(8 if right else -4, -14), textcoords="offset points", color=INK, fontsize=9,
                     ha="left" if right else "right")
-    ax.set_title(f"Quality vs cost on {len(scores):,} validation questions", loc="left", color=INK, fontsize=12, pad=12)
+    ax.set_title(f"Quality vs cost on {len(scores):,} {split} questions", loc="left", color=INK, fontsize=12, pad=12)
     ax.set_xlabel("Cost per 1,000 questions, list price ($)", color=MUTED)
     ax.set_ylabel("Accuracy (%)", color=MUTED)
     ax.set_xlim(left=0)
@@ -166,7 +172,7 @@ def main() -> None:
     qv, sv, cv = q[val], scores.loc[val, POOL], costs.loc[val, POOL]
     rows, curves = run_routers(np.load(path_for(64))[val], sv, cv)
     report = ("# Validation results\n\n"
-              f"{val.sum():,} validation questions. Not final: the test split is still closed.\n\n"
+              f"{val.sum():,} validation questions, used to compare routers. Final numbers: [test.md](test.md).\n\n"
               + table(baselines(qv, sv, cv) + rows, qv, sv, cv)
               + "\n\n95% intervals against Best Single on the same questions:\n\n"
               + "\n".join(vs_best_single(r, sv, cv) for r in rows)
