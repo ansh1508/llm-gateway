@@ -68,6 +68,16 @@ def test_failures_are_not_cached(client, monkeypatch):
     assert ask(client, "q").headers["X-Cache"] == "miss"
 
 
+def test_fallback_answers_are_not_cached(client, monkeypatch):
+    from gateway.providers import build_router
+
+    with monkeypatch.context() as m:
+        m.setenv("GATEWAY_MOCK_FAIL", "strong")
+        m.setattr("gateway.app.router", build_router())
+        assert "from cheap" in ask(client, "q").text
+    assert "from strong" in ask(client, "q").text  # strong is back: no stale stand-in answer
+
+
 def test_rate_limit_per_key(client, monkeypatch):
     monkeypatch.setattr(auth, "RATE_LIMIT_PER_MIN", 2)
     assert [ask(client).status_code for _ in range(3)] == [200, 200, 429]

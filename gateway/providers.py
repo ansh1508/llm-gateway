@@ -9,7 +9,7 @@ MODELS = {
         "model": os.getenv("CHEAP_MODEL", "ollama_chat/qwen2.5:3b"),
         "api_base": os.getenv("OLLAMA_API_BASE", "http://localhost:11434"),
     },
-    "strong": {"model": os.getenv("STRONG_MODEL", "gemini/gemini-2.5-flash")},
+    "strong": {"model": os.getenv("STRONG_MODEL", "gemini/gemini-3.5-flash-lite")},
 }
 
 RELIABILITY = {
@@ -27,7 +27,8 @@ def build_router() -> Router:
     failing = set(filter(None, os.getenv("GATEWAY_MOCK_FAIL", "").split(",")))
     model_list = []
     for name, params in MODELS.items():
-        p = {**params, "timeout": float(os.getenv("PROVIDER_TIMEOUT_S", "60"))}
+        p = {**params, "timeout": float(os.getenv("PROVIDER_TIMEOUT_S", "60")),
+             "drop_params": True}  # newer Gemini models reject temperature: ignore it, don't fail over
         if mock:
             p["mock_response"] = Exception(f"mock failure in {name}") if name in failing else f"mock answer from {name}"
         model_list.append({"model_name": name, "litellm_params": p})

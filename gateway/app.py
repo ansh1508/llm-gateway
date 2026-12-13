@@ -124,9 +124,10 @@ async def _handle(req: ChatRequest, row: dict, authorization: str | None, qualit
         return hit["body"]
     row["cache_status"] = "miss"
     body = (await _complete(req, row, quality)).model_dump()
-    await cache.put(cache_key, {"chosen_model": row["chosen_model"], "body": body})
-    if semantic:
-        await semantic.put(cache_key)
+    if not row["fallback_used"]:  # a stand-in's answer must not outlive the outage
+        await cache.put(cache_key, {"chosen_model": row["chosen_model"], "body": body})
+        if semantic:
+            await semantic.put(cache_key)
     await auth.add_spend(key_id, row.get("cost_usd") or 0.0)
     return body
 

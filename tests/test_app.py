@@ -44,6 +44,12 @@ def test_broken_provider_falls_back(monkeypatch):
     assert r.json()["choices"][0]["message"]["content"] == "mock answer from cheap"
 
 
+def test_setting_a_model_rejects_is_ignored():
+    """Newer Gemini models refuse temperature; that used to send the request to the cheap model."""
+    r = client.post("/v1/chat/completions", json={"model": "strong", "messages": MSG, "temperature": 0})
+    assert r.json()["choices"][0]["message"]["content"] == "mock answer from strong"
+
+
 def test_both_providers_broken_is_502(monkeypatch):
     from gateway.providers import build_router
 
