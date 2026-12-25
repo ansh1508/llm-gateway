@@ -52,6 +52,10 @@ Each model gets a 60 s timeout and 2 retries on errors worth retrying (timeouts,
 
 Try it without any keys: `GATEWAY_MOCK=1` plus `GATEWAY_MOCK_FAIL=strong`, then ask for `strong` and get an answer from `cheap`.
 
+Here `strong` was broken on purpose from about 19:22 to 19:24, with mock models. Its requests moved to `cheap` (bottom right) and every one still returned 200 (top left; the two dips are the gateway restarting to switch the fault on and off):
+
+![Dashboard during a fallback](docs/fallback.png)
+
 ## Run it (Windows)
 Start Docker Desktop first.
 ```powershell
@@ -247,7 +251,7 @@ A router predicts each model's score and cost for a question, then picks the mod
 
 Its marking was checked against the benchmark's own scores on about 6,800 recorded answers (`--check`): from Qwen3-235B and Gemini 2.5 Flash: the same mark on 98.5% to 100% of MMLU-Pro and AIME answers, 96% to 98% on LiveMathBench, and 93% to 100% on GPQA. On multiple choice every difference is an answer the benchmark rejected and this accepts, mostly a correct letter written as `\boxed{\text{C}}`. That hardly touches the router's own pool: 3 of its 9,594 multiple-choice marks.
 
-Before running it, start the gateway with `MAX_TOKENS_CAP=8192`, `PROVIDER_TIMEOUT_S=240` and a higher `DAILY_BUDGET_USD` (list price, not real spend), and begin with `--limit 100`.
+Before running it, start the gateway with `MAX_TOKENS_CAP=8192`, `PROVIDER_TIMEOUT_S=480` and a higher `DAILY_BUDGET_USD` (list price, not real spend), and begin with `--limit 100`.
 
 ### The saved router
 `python -m router_training.save_router` writes `gateway/routing/router.npz` (12.5 MB, committed), so the gateway needs neither the benchmark download nor scikit-learn. It holds the training questions' embeddings (not their text), each model's score and cost on them, k, the two λ settings, a version name for the request log, and the embedding model's settings.
