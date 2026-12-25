@@ -1,0 +1,53 @@
+# Public server: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Only Caddy (80/443) is reachable from outside.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data  # certificates: losing them means asking Let's Encrypt again, which is rate limited
+    depends_on: [gateway, grafana]
+
+  gateway:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      OLLAMA_API_BASE: http://ollama:11434
+      FORWARDED_ALLOW_IPS: "*"  # trust Caddy's X-Forwarded-For (per-visitor limits); nothing else can reach this port
+    depends_on: [ollama]
+
+  ollama:
+    image: ollama/ollama:0.40.25
+    restart: unless-stopped
+    volumes: [ollama:/root/.ollama]
+
+  postgres:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+
+  redis:
+    restart: unless-stopped
+    ports: !reset []
+
+  prometheus:
+    restart: unless-stopped
+    ports: !reset []
+    volumes: ["./monitoring/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro"]
+
+  grafana:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_SERVER_ROOT_URL: https://${DOMAIN}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+
+volumes:
+  caddy_data:
+  ollama:

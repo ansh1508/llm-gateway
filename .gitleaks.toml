@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholder key in the docs"
+regexTarget = "line"
+regexes = ["Bearer change-me"]

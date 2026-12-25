@@ -10,7 +10,7 @@ from typing import Literal
 
 import litellm
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Response
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
@@ -65,18 +65,18 @@ def health():
 
 @app.get("/metrics")
 def prometheus_metrics():
-    # shortcut: unauthenticated; when deploying (week 3), keep /metrics off the public proxy.
+    # Unauthenticated: the public proxy (Caddyfile) must not forward it.
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.post("/v1/chat/completions")
-async def chat_completions(req: ChatRequest, response: Response, authorization: str | None = Header(None),
-                           x_quality: float = Header(0.5, ge=0, le=1)):
+async def chat_completions(req: ChatRequest, request: Request, response: Response,
+                           authorization: str | None = Header(None), x_quality: float = Header(0.5, ge=0, le=1)):
     request_id = uuid.uuid4()
     t0 = time.perf_counter()
     row = {"request_id": request_id, "requested_model": req.model, "status": 500}  # 500 until proven otherwise
     try:
-        body = await _handle(req, row, authorization, x_quality)
+        body = await _handle(req, row, authorization, x_quality, request.client.host)
         row["status"] = 200
     except HTTPException as e:
         row["status"] = e.status_code
@@ -92,14 +92,14 @@ async def chat_completions(req: ChatRequest, response: Response, authorization: 
     return body
 
 
-async def _handle(req: ChatRequest, row: dict, authorization: str | None, quality: float) -> dict:
+async def _handle(req: ChatRequest, row: dict, authorization: str | None, quality: float, ip: str) -> dict:
     """Auth and limits, then cache, then routing and the provider call."""
     key_id = row["api_key_id"] = auth.key_id_for(authorization)
     if key_id is None:
         row["error_type"] = "unauthorized"
         raise HTTPException(401, "invalid or missing API key", headers={"WWW-Authenticate": "Bearer"})
     try:
-        limit_error = await auth.check_limits(key_id)
+        limit_error = await auth.check_limits(key_id, ip)
     except Exception as e:  # fail closed: without Redis we can't enforce limits or budgets
         row["error_type"] = "limits_unavailable"
         log.exception("rate limit check failed")

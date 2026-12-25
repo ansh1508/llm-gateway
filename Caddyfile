@@ -1,0 +1,17 @@
+# HTTPS certificates are fetched and renewed automatically for this name.
+{$DOMAIN} {
+	encode gzip
+	# Only these paths are public. /metrics and the API docs are not.
+	@gateway path /v1/* /health
+	handle @gateway {
+		reverse_proxy gateway:8000
+	}
+	@grafana path /grafana /grafana/*
+	handle @grafana {
+		reverse_proxy grafana:3000
+	}
+	redir / /grafana/
+	handle {
+		respond 404
+	}
+}

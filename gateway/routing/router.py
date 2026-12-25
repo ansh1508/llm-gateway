@@ -58,7 +58,7 @@ current = lru_cache(load)  # the live router, read from disk once
 
 def lambda_for(quality: float, balanced: float) -> float:
     """0 = cheapest, 0.5 = the setting tuned to match the best single model, 1 = quality only."""
-    quality = max(quality, 1e-4)  # 0 would divide by zero; this is already far past "always cheapest"
+    quality = max(quality, 1e-9)  # 0 would divide by zero; this is far past "always cheapest"
     return balanced * (1 - quality) / quality
 
 

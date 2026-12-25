@@ -92,6 +92,21 @@ def test_daily_budget_per_key(client, monkeypatch):
     assert r.status_code == 429 and "budget" in r.text
 
 
+def test_public_demo_key_is_limited_per_visitor_with_one_shared_budget(monkeypatch):
+    monkeypatch.setitem(auth.KEYS, "public", "demo")
+    monkeypatch.setattr(auth, "DEMO_RATE_LIMIT_PER_MIN", 2)
+    asyncio.run(_flush())
+    demo = {"Authorization": "Bearer public"}
+    with TestClient(app, headers=demo, client=("1.1.1.1", 1)) as a:
+        assert [ask(a).status_code for _ in range(3)] == [200, 200, 429]
+    with TestClient(app, headers=demo, client=("2.2.2.2", 1)) as b:
+        assert ask(b).status_code == 200
+        monkeypatch.setattr(auth, "DEMO_DAILY_BUDGET_USD", 0.00001)  # already spent by the calls above
+        r = ask(b)
+        assert r.status_code == 429 and "budget" in r.text
+        assert ask(b, headers=AUTH).status_code == 200  # private keys are unaffected
+
+
 def test_cache_hit_does_not_spend_budget(client, monkeypatch):
     monkeypatch.setattr(auth, "DAILY_BUDGET_USD", 0.00008)  # room for one paid call only
     assert ask(client, "cached").status_code == 200

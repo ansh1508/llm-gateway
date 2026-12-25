@@ -1,29 +1,56 @@
 # llm-gateway
 
-OpenAI-compatible LLM gateway with a cost-aware router (in progress). Runs on free models only: a local Ollama model as `cheap` and Gemini's free tier as `strong`.
+An OpenAI-compatible LLM gateway that sends each question to the cheapest model likely to get it right. On 1,844 held-out [LLMRouterBench](https://arxiv.org/abs/2601.07206) questions its router **cut cost by 54% and was 3 points more accurate than always using the best single model** (GPT-5). That holds for kinds of question it was trained on, [not for unfamiliar ones](#what-failed-and-what-id-do-next).
 
-Costs shown by the gateway are **list-price costs** (what the call would cost at the provider's published per-token price), since the live models used here are free.
+![Quality vs cost on test questions](results/test.png)
 
-## Status
-- [x] Week 1 day 1: `/v1/chat/completions` with 2 models through LiteLLM
-- [x] Day 2: request log (Postgres): one row per call, failures included; `X-Request-ID` on every response
-- [x] Day 3: timeouts, retries, fallbacks, cooldowns (config in `gateway/providers.py`)
-- [x] Day 4: API keys, per-key rate limit and daily budget, exact-match cache (Redis)
-- [x] Day 5: Prometheus `/metrics` and a Grafana dashboard
-- [x] Day 6: load test against the mock model (results below)
-- [x] Day 7: CI (GitHub Actions: ruff + full tests against real Postgres and Redis)
-- [x] Week 2 day 1: LLMRouterBench flattened into one table; every flagship accuracy and cost matches the paper
-- [x] Week 2 day 2: frozen splits, model pool, query embeddings
-- [x] Week 2 day 3: baselines, Oracle and the first quality-vs-cost chart
-- [x] Week 2 day 4: kNN router
-- [x] Week 2 day 5: cluster router, compared with kNN
-- [x] Week 2 day 6: logistic router, leave-one-dataset-out, final test-set results
-- [x] Week 2 day 7: save the winning router as an artifact the gateway can load
-- [ ] Week 3 day 1: retrain the router on the live models' own answers (question runner ready; the run needs a Gemini key and Ollama)
-- [x] Week 3 day 2: `model="auto"` with a quality setting, every decision logged
-- [x] Week 3 day 3: semantic cache, measured and off by default
-- [x] Week 3 day 4: router regression gate and golden set in CI
-- [ ] Week 3 days 5–7: deploy, write-up
+## Results
+The test questions were scored once, after the choice of router was committed ([`results/test.md`](results/test.md)):
+
+| method | accuracy | cost per 1k | CostSave (95% interval) | PerfGain (95% interval) | gap to Oracle |
+|---|---|---|---|---|---|
+| Always cheap (`qwen3-235b-a22b-2507`) | 53.7% | $1.26 | 96% | -4.9% | 20.6 points |
+| Always GPT-5 (Best Single) | 56.5% | $32.57 | 0 | 0 | 17.8 points |
+| Always strong (`gemini-2.5-pro`) | 57.8% | $61.85 | -90% | +2.4% | 16.5 points |
+| **kNN router, set to match GPT-5** | **59.5%** | **$14.84** | **54% (51 to 58)** | **+5.3% (2.0 to 8.6)** | 14.8 points |
+| kNN router, set for accuracy | 61.5% | $38.66 | -19% (-24 to -14) | +8.9% (5.8 to 12.1) | 12.8 points |
+| Oracle (always picks right) | 74.2% | $11.74 | 64% | +31.5% | 0 |
+
+CostSave and PerfGain are relative to always using GPT-5.
+
+**Read this with the headline number:**
+- **It only holds for kinds of questions the router was trained on.** Trained on nine datasets and tested on the tenth, the same setting saves 67% but loses 4.6 points of accuracy, and does no better than sending random shares of traffic to each model. Details below.
+- **Most of the gain is recognising the benchmark.** A router told only the dataset name gets about three quarters of kNN's improvement over random mixing. Real traffic has no dataset label.
+- **It is an average, not a guarantee per task.** On the test set it gains 11.7 points on SimpleQA, a third of the questions, and loses 6.4 on HLE and 10.3 on τ²-Bench.
+
+## Architecture
+```mermaid
+flowchart LR
+    C[Client<br>OpenAI SDK] --> A[API key, rate limit,<br>daily budget]
+    A --> E{{Exact cache}}
+    E -- hit --> C
+    E -- miss --> R[Router<br>kNN on embeddings]
+    R -- easy --> Q[cheap<br>qwen2.5:3b, Ollama]
+    R -- hard --> G[strong<br>Gemini 3.5 Flash-Lite]
+    Q <-. fallback .-> G
+    Q --> C
+    G --> C
+    A & E --- Redis[(Redis)]
+    R --- L[(Postgres<br>request log)]
+    L ~~~ P[Prometheus + Grafana]
+```
+
+## How routing works
+1. The first 64 tokens of a conversation's first message become a vector, using a small embedding model on the CPU.
+2. The router finds the most similar questions it was trained on, for which every model's score and cost are known.
+3. Each model's average score and cost on those neighbours is the prediction for the new question.
+4. The gateway picks the highest `predicted score - λ × predicted cost`, where λ comes from the `X-Quality` header.
+5. If that model fails, the other one answers, and the log records it.
+
+## Reliability
+Each model gets a 60 s timeout and 2 retries on errors worth retrying (timeouts, 5xx, 429). If a model still fails, the request goes to the other model (`strong` ↔ `cheap`; prompts too long for `cheap` go to `strong`). After 2 failures in a minute, a model is skipped for 60 s, so a broken key stops costing a doomed call. The log records `fallback_used`, `retries` and the model that actually answered.
+
+Try it without any keys: `GATEWAY_MOCK=1` plus `GATEWAY_MOCK_FAIL=strong`, then ask for `strong` and get an answer from `cheap`.
 
 ## Run it (Windows)
 Start Docker Desktop first.
@@ -48,15 +75,40 @@ Or with the OpenAI SDK: `OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="ch
 
 Or run everything in Docker: `docker compose up -d --build` (the gateway reads `.env` if present).
 
-## Tests and CI
-`python -m pytest -q` runs 60 tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
+## Deploy it
+`docker-compose.prod.yml` puts [Caddy](https://caddyserver.com) in front with automatic HTTPS. Only `/v1/*`, `/health` and a view-only Grafana are public; `/metrics`, Postgres and Redis are not.
 
-`.github/workflows/ci.yml` runs `ruff check` and the full suite on Python 3.12 with Postgres and Redis service containers, on every push to `main` and every pull request. Two more checks run there:
-- **Router regression gate** (`python -m evals.router_gate`): scores the committed router on the frozen test split and fails if accuracy or CostSave is more than 1 point below `main` (now 59.5% and 54.4%). It compares with `main`'s own copy of the numbers, so a pull request can't lower its own bar.
-- **Golden set** (`evals/golden.csv`): 50 known questions sent through a running gateway with `model="auto"`, using promptfoo. Both models are a small Ollama model on the GitHub runner, so the answers are real and free. It passes at 90%; the first clean run scored 96%. It checks that the gateway works end to end, not that routing is good: both tiers are the same model there.
+On an Ubuntu VM with Docker, ports 80 and 443 open, and about 8 GB of memory for the local model:
+```bash
+git clone https://github.com/ansh1508/llm-gateway && cd llm-gateway
+cp .env.example .env    # set GEMINI_API_KEY, GATEWAY_KEYS, DOMAIN, POSTGRES_PASSWORD, GRAFANA_ADMIN_PASSWORD
+alias dc="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+dc up -d --build
+dc exec ollama ollama pull qwen2.5:3b
+```
+No domain? `DOMAIN=<your IP with dashes>.sslip.io` works for free.
+
+**Public demo key:** add `demo:<secret>` to `GATEWAY_KEYS`. The key named `demo` gets 5 requests a minute per visitor IP, and all visitors share $0.05 a day at list price, so it is safe to publish.
+
+**Secrets:** `.env` is ignored by git. `pre-commit install` adds a secret scan before every commit.
+
+## What failed, and what I'd do next
+- **No router beat random mixing on unfamiliar questions.** Trained on nine datasets and tested on the tenth, the same setting loses 4.6 points. A router needs training questions that look like the real traffic.
+- **The semantic cache is off.** No setting gave many hits without wrong answers.
+- **Switching the live model broke requests silently.** Newer Gemini models refuse `temperature`, so those calls fell back to the small local model and still looked successful. There is a test for it now. An alert on the fallback rate would have caught it sooner.
+- **Next:** log real traffic, get a sample of it marked, and retrain on that. Then add streaming.
+
+**Scaling it:** the gateway keeps no state of its own, so run several copies behind a load balancer, sharing one Redis (limits, budgets, cache) and a managed Postgres. One worker handles about 48 requests a second. I haven't built this.
+
+## Running costs
+$0 so far: a local model, Gemini's free tier, free GitHub Actions minutes and benchmark data recorded by others. Costs shown by the gateway are **list prices**, what each call would cost at the provider's published rate.
+
+---
+
+# Details
 
 ## Request flow
-1. **Auth and limits:** the key must be in `GATEWAY_KEYS`, else 401. Each key gets `RATE_LIMIT_PER_MIN` requests a minute and `DAILY_BUDGET_USD` of list-price spend per UTC day, else 429. If Redis is down, requests fail with 503 rather than skip the limits.
+1. **Auth and limits:** the key must be in `GATEWAY_KEYS`, else 401. Each private key gets `RATE_LIMIT_PER_MIN` requests a minute and `DAILY_BUDGET_USD` of list-price spend per UTC day, else 429. If Redis is down, requests fail with 503 rather than skip the limits.
 2. **Exact cache:** a hash of the whole request. A hit is answered from Redis at $0 and doesn't count against the budget. Responses carry `X-Cache: miss` or `exact`. Failures are never cached. An optional semantic cache comes next, off by default (see below).
 3. **Route**, only for `model="auto"` (see below).
 4. **Provider call** through LiteLLM (see Reliability).
@@ -88,17 +140,24 @@ Guards, all on when the cache is on:
 - Numbers must match, and prompts over 64 tokens are skipped because the embedding only sees the first 64.
 - Entries are per API key, so a near match can't show one caller an answer to another caller's prompt.
 
-## Reliability
-Each model gets a 60 s timeout and 2 retries on errors worth retrying (timeouts, 5xx, 429). If a model still fails, the request goes to the other model (`strong` ↔ `cheap`; prompts too long for `cheap` go to `strong`). After 2 failures in a minute, a model is skipped for 60 s, so a broken key stops costing a doomed call. The log records `fallback_used`, `retries` and the model that actually answered.
-
-Try it without any keys: `GATEWAY_MOCK=1` plus `GATEWAY_MOCK_FAIL=strong`, then ask for `strong` and get an answer from `cheap`.
-
 ## Observability
 `docker compose up -d prometheus grafana`, run the gateway on port 8000, then open **http://localhost:3000** (the dashboard is the home page; viewing needs no login, editing needs `admin` / `GRAFANA_ADMIN_PASSWORD`).
 
 Panels: requests per second by status, p50/p95 latency, list-price cost per hour by model, share of traffic per model, cache hit rate, provider errors by provider, fallbacks. Metrics are derived from the same row that goes to the request log, so the two always agree. The `model` label only ever holds configured model names, never what a client typed, so junk requests can't create unlimited series.
 
-`/metrics` has no auth: keep it off the public proxy when deploying.
+`/metrics` has no auth, so the public proxy does not forward it.
+
+See the latest calls:
+```powershell
+docker compose exec postgres psql -U gateway -c "SELECT created_at, api_key_id, requested_model, status, error_type, cache_status, cost_usd, latency_total_ms FROM request_log ORDER BY created_at DESC LIMIT 10;"
+```
+
+## Tests and CI
+`python -m pytest -q` runs the tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
+
+`.github/workflows/ci.yml` runs `ruff check` and the full suite on Python 3.12 with Postgres and Redis service containers, on every push to `main` and every pull request. Two more checks run there:
+- **Router regression gate** (`python -m evals.router_gate`): scores the committed router on the frozen test split and fails if accuracy or CostSave is more than 1 point below `main` (now 59.5% and 54.4%). It compares with `main`'s own copy of the numbers, so a pull request can't lower its own bar.
+- **Golden set** (`evals/golden.csv`): 50 known questions sent through a running gateway with `model="auto"`, using promptfoo. Both models are a small Ollama model on the GitHub runner, so the answers are real and free. It passes at 90%; the first clean run scored 96%. It checks that the gateway works end to end, not that routing is good: both tiers are the same model there.
 
 ## Gateway overhead (load test)
 Locust against the gateway in mock mode, so the "model" answers instantly and costs nothing. Postgres and Redis are on, and every request is a new question, so each one runs the full path: auth, rate limit, budget, cache lookup and write, spend update and log row. **Gateway own time** = total time minus the provider call, taken from the request log.
@@ -157,27 +216,6 @@ python -m router_training.embed_queries   # data/embeddings_64.npy, about 4 minu
 
 "Best single model" depends on the average used. Averaged over datasets, as the paper does, it is GPT-5. Averaged over questions, GPT-5 and Gemini 2.5 Pro are within about a point of each other, and GPT-5 costs about half as much.
 
-### Results
-The kNN router on 1,844 test questions, scored once, after the choice of router was committed ([`results/test.md`](results/test.md)):
-
-| method | accuracy | cost per 1k | CostSave (95% interval) | PerfGain (95% interval) | gap to Oracle |
-|---|---|---|---|---|---|
-| Always cheap (`qwen3-235b-a22b-2507`) | 53.7% | $1.26 | 96% | -4.9% | 20.6 points |
-| Always GPT-5 (Best Single) | 56.5% | $32.57 | 0 | 0 | 17.8 points |
-| Always strong (`gemini-2.5-pro`) | 57.8% | $61.85 | -90% | +2.4% | 16.5 points |
-| **kNN router, set to match GPT-5** | **59.5%** | **$14.84** | **54% (51 to 58)** | **+5.3% (2.0 to 8.6)** | 14.8 points |
-| kNN router, set for accuracy | 61.5% | $38.66 | -19% (-24 to -14) | +8.9% (5.8 to 12.1) | 12.8 points |
-| Oracle (always picks right) | 74.2% | $11.74 | 64% | +31.5% | 0 |
-
-CostSave and PerfGain are relative to always using GPT-5.
-
-![Quality vs cost on test questions](results/test.png)
-
-**Read this with the headline number:**
-- **It only holds for kinds of questions the router was trained on.** Trained on nine datasets and tested on the tenth, the same setting saves 67% but loses 4.6 points of accuracy, and does no better than sending random shares of traffic to each model. Details below.
-- **Most of the gain is recognising the benchmark.** A router told only the dataset name gets about three quarters of kNN's improvement over random mixing. Real traffic has no dataset label.
-- **It is an average, not a guarantee per task.** On the test set it gains 11.7 points on SimpleQA, a third of the questions, and loses 6.4 on HLE and 10.3 on τ²-Bench.
-
 ### How the numbers are kept honest
 - **Best Single is GPT-5**, by the paper's definition (best average across datasets). Gemini 2.5 Pro is about as accurate but costs twice as much, so comparing with it would inflate the saving.
 - **Random mix** is the line a router must beat: the accuracy you get by sending random shares of traffic to each model, with no intelligence at all.
@@ -230,8 +268,3 @@ Scored the paper's way: the ten datasets weigh equally, and each router's settin
 | FrugalGPT, HybridLLM, OpenRouter | -9.5%, -12.7%, -24.7% | never match GPT-5 |
 
 **This is not a ranking.** The paper averages five random 30% test splits, has 13 candidate models (some routers use two) and uses a much larger embedding model. This project has one 15% split and three models. With datasets weighted equally, 4 AIME questions count as much as 652 SimpleQA ones, which is why this project's CostSave swings from 14% to 54% between splits. Paper rows are worked out from its Tables 12 and 13; its text quotes 31.7% as the best CostSave.
-
-See the latest calls:
-```powershell
-docker compose exec postgres psql -U gateway -c "SELECT created_at, api_key_id, requested_model, status, error_type, cache_status, cost_usd, latency_total_ms FROM request_log ORDER BY created_at DESC LIMIT 10;"
-```
