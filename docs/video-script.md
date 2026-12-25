@@ -10,4 +10,4 @@ Before recording: start the gateway on port 8000, plus Prometheus and Grafana. S
 | 1:05 | Terminal: run with `GATEWAY_MOCK=1` and `GATEWAY_MOCK_FAIL=strong`, ask for `strong` | "If a provider goes down, the other model answers, and the log records it." |
 | 1:20 | Grafana | "Every request is measured: latency, list-price cost, traffic per model, fallbacks." |
 | 1:35 | A CI run with both jobs green | "If a change makes routing worse, CI fails." |
-| 1:45 | README, "What failed" | "The limit: on unfamiliar kinds of question it does no better than random mixing. It needs training data that looks like your traffic. Details are in the README." |
+| 1:45 | README, "What failed" | "The limit: on unfamiliar kinds of question it does no better than random mixing. It needs training data that looks like your traffic. On my own two models the saving is 17%, because the small one is much weaker. Details are in the README." |

@@ -1,6 +1,6 @@
 # llm-gateway
 
-An OpenAI-compatible LLM gateway that sends each question to the cheapest model likely to get it right. On 1,844 held-out [LLMRouterBench](https://arxiv.org/abs/2601.07206) questions its router **cut cost by 54% and was 3 points more accurate than always using the best single model** (GPT-5). That holds for kinds of question it was trained on, [not for unfamiliar ones](#what-failed-and-what-id-do-next).
+An OpenAI-compatible LLM gateway that sends each question to the cheapest model likely to get it right. On 1,844 held-out [LLMRouterBench](https://arxiv.org/abs/2601.07206) questions its router **cut cost by 54% and was 3 points more accurate than always using the best single model** (GPT-5). That holds for kinds of question it was trained on, [not for unfamiliar ones](#what-failed-and-what-id-do-next). On the two models it runs live, retrained on their own answers, the saving is [17% for 1.5 points of accuracy](#on-the-live-models).
 
 ![Quality vs cost on test questions](results/test.png)
 
@@ -22,6 +22,21 @@ CostSave and PerfGain are relative to always using GPT-5.
 - **It only holds for kinds of questions the router was trained on.** Trained on nine datasets and tested on the tenth, the same setting saves 67% but loses 4.6 points of accuracy, and does no better than sending random shares of traffic to each model. Details below.
 - **Most of the gain is recognising the benchmark.** A router told only the dataset name gets about three quarters of kNN's improvement over random mixing. Real traffic has no dataset label.
 - **It is an average, not a guarantee per task.** On the test set it gains 11.7 points on SimpleQA, a third of the questions, and loses 6.4 on HLE and 10.3 on τ²-Bench.
+
+### On the live models
+The benchmark's models are not the ones behind this gateway, so I asked the live ones 892 benchmark questions, marked the answers and retrained on 629 of them. The other 263 were scored once ([`results/live.md`](results/live.md)):
+
+| method | accuracy | cost per 1k (list price) | saving vs strong (95% interval) | accuracy vs strong (95% interval) |
+|---|---|---|---|---|
+| Always cheap (`qwen2.5:3b`, local) | 33.1% | $0 | 100% | -49.4 points |
+| Always strong (Gemini 3.5 Flash-Lite) | 82.5% | $1.83 | 0 | 0 |
+| Router trained on the benchmark's models | 63.5% | $1.09 | 40% (31 to 51) | -19.0 points (-24.3 to -14.1) |
+| **Router retrained on the live models** | **81.0%** | **$1.52** | **17% (6 to 28)** | **-1.5 points (-3.0 to -0.4)** |
+| Oracle (always picks right) | 84.0% | $0.85 | 54% | +1.5 points |
+
+- **Retraining mattered more than anything else.** Used as it was, the benchmark router would have lost 19 points: it had learned from a far better cheap model.
+- **The saving is small because the cheap model is weak** on these exam-style questions, so 95% of them go to `strong`. All of the saving comes from 13 questions, mostly long maths ones, so treat the 17% as rough.
+- **The accuracy loss is real**, and a little more than the 1 point the setting aimed for.
 
 ## Architecture
 ```mermaid
@@ -100,6 +115,7 @@ No domain? `DOMAIN=<your IP with dashes>.sslip.io` works for free.
 - **No router beat random mixing on unfamiliar questions.** Trained on nine datasets and tested on the tenth, the same setting loses 4.6 points. A router needs training questions that look like the real traffic.
 - **The semantic cache is off.** No setting gave many hits without wrong answers.
 - **Switching the live model broke requests silently.** Newer Gemini models refuse `temperature`, so those calls fell back to the small local model and still looked successful. There is a test for it now. An alert on the fallback rate would have caught it sooner.
+- **Everyday questions mostly go to `strong` too.** At the default setting even "What is the capital of France?" does, because the router only ever saw exam questions, where `cheap` is usually wrong. `X-Quality: 0.25` or lower sends far more to `cheap`.
 - **Next:** log real traffic, get a sample of it marked, and retrain on that. Then add streaming.
 
 **Scaling it:** the gateway keeps no state of its own, so run several copies behind a load balancer, sharing one Redis (limits, budgets, cache) and a managed Postgres. One worker handles about 48 requests a second. I haven't built this.
@@ -119,14 +135,14 @@ $0 so far: a local model, Gemini's free tier, free GitHub Actions minutes and be
 5. **Log:** one Postgres row per request, whatever happened.
 
 ## Automatic routing
-Ask for `model="auto"` and the gateway picks `cheap` or `strong`. The optional `X-Quality` header, 0 to 1, sets the trade-off: 0 is cheapest, 1 is quality only, and the default 0.5 is the setting tuned to match the best single model.
+Ask for `model="auto"` and the gateway picks `cheap` or `strong`. The optional `X-Quality` header, 0 to 1, sets the trade-off: 0 is cheapest, 1 is quality only, and the default 0.5 is the setting tuned to stay within 1 point of always using `strong`. On the held-out live questions, 0.4 sent 14% to `cheap` and 0.25 sent 56%, at 76% and 55% accuracy.
 
 - **A conversation stays on one model.** Routing always uses the first user message, which clients resend every turn, so no state is stored. Changing `X-Quality` partway can change the model, and so can a fallback for that one turn.
 - **Every decision is logged:** router version, λ, the predicted score of each candidate and the time taken. `X-Chosen-Model` on the response says which model answered.
 - **A broken router never costs an answer:** the request goes to `strong`.
 - **Overhead:** 20 ms median, 30 ms p95 (500 benchmark questions, one at a time, on a Windows laptop).
 
-**Not trained for these models yet.** The router learned from Qwen3-235B, GPT-5 and Gemini 2.5 Pro. Until it is retrained on live answers, `cheap` stands in for the first and `strong` for the other two, so the benchmark savings do not apply to live traffic.
+**Trained on these two models' own answers** ([results](#on-the-live-models)). Changing `CHEAP_MODEL` or `STRONG_MODEL` means collecting new answers and retraining: predictions for one model say little about another.
 
 ## Semantic cache (off by default)
 Set `SEMANTIC_CACHE_THRESHOLD` and a prompt that closely resembles an earlier one is answered from cache (`X-Cache: semantic`). I measured how often that helps and how often it is wrong ([`results/semantic_cache.md`](results/semantic_cache.md), `python -m evals.semantic_cache`):
@@ -160,7 +176,7 @@ docker compose exec postgres psql -U gateway -c "SELECT created_at, api_key_id, 
 `python -m pytest -q` runs the tests with mock models (no network, no cost). Tests needing Postgres or Redis skip locally if those aren't running. In CI (`CI=true`) they fail instead, so a broken setup can't pass quietly. The Redis tests always use database 15, which they wipe, never your real data.
 
 `.github/workflows/ci.yml` runs `ruff check` and the full suite on Python 3.12 with Postgres and Redis service containers, on every push to `main` and every pull request. Two more checks run there:
-- **Router regression gate** (`python -m evals.router_gate`): scores the committed router on the frozen test split and fails if accuracy or CostSave is more than 1 point below `main` (now 59.5% and 54.4%). It compares with `main`'s own copy of the numbers, so a pull request can't lower its own bar.
+- **Router regression gate** (`python -m evals.router_gate`): scores the committed router on the 263 held-out live-model questions and fails if accuracy or CostSave is more than 1 point below `main` (now 81.0% and 16.7%, for the live models). It compares with `main`'s own copy of the numbers, so a pull request can't lower its own bar.
 - **Golden set** (`evals/golden.csv`): 50 known questions sent through a running gateway with `model="auto"`, using promptfoo. Both models are a small Ollama model on the GitHub runner, so the answers are real and free. It passes at 90%; the first clean run scored 96%. It checks that the gateway works end to end, not that routing is good: both tiers are the same model there.
 
 ## Gateway overhead (load test)
@@ -247,18 +263,18 @@ A router predicts each model's score and cost for a question, then picks the mod
 **Unseen datasets** ([`results/leave_one_dataset_out.md`](results/leave_one_dataset_out.md), `python -m router_training.leave_one_out`): no router usefully beats random mixing. The "matches GPT-5" setting fails because λ is picked on familiar questions, and the router then sends hard, unfamiliar ones to the cheap model: accuracy drops 15 to 28 points on HLE, GPQA, LiveCodeBench and τ²-Bench. This is why week 3 retrains on labels from the live models. One limit: k, the cluster count and the regularisation were tuned once on training data from all ten datasets; only λ was picked again without the held-out one.
 
 ### Labels from the live models
-`python -m router_training.relabel_live` asks the gateway's own `cheap` and `strong` models 1,000 benchmark questions that can be marked automatically (621 MMLU-Pro, 198 GPQA, 121 LiveMathBench, 60 AIME). It saves each answer as it arrives, carries on where it stopped, and never counts a fallback model's answer. **So far only a 20-question trial of both models.** Gemini 3.5 Flash-Lite ignores `temperature`, so its answers can vary between runs.
+`python -m router_training.relabel_live` asks the gateway's own `cheap` and `strong` models up to 1,000 benchmark questions that can be marked automatically (621 MMLU-Pro, 198 GPQA, 121 LiveMathBench, 60 AIME), in random order. It saves each answer as it arrives, carries on where it stopped, and never counts a fallback model's answer. **892 were answered by both models.** I stopped there because Gemini's free tier allows 500 requests a day, before looking at any router result. Scores per question are in [`results/live_labels.csv`](results/live_labels.csv). Gemini 3.5 Flash-Lite ignores `temperature`, so its answers can vary between runs.
 
 Its marking was checked against the benchmark's own scores on about 6,800 recorded answers (`--check`): from Qwen3-235B and Gemini 2.5 Flash: the same mark on 98.5% to 100% of MMLU-Pro and AIME answers, 96% to 98% on LiveMathBench, and 93% to 100% on GPQA. On multiple choice every difference is an answer the benchmark rejected and this accepts, mostly a correct letter written as `\boxed{\text{C}}`. That hardly touches the router's own pool: 3 of its 9,594 multiple-choice marks.
 
 Before running it, start the gateway with `MAX_TOKENS_CAP=8192`, `PROVIDER_TIMEOUT_S=480` and a higher `DAILY_BUDGET_USD` (list price, not real spend), and begin with `--limit 100`.
 
 ### The saved router
-`python -m router_training.save_router` writes `gateway/routing/router.npz` (12.5 MB, committed), so the gateway needs neither the benchmark download nor scikit-learn. It holds the training questions' embeddings (not their text), each model's score and cost on them, k, the two λ settings, a version name for the request log, and the embedding model's settings.
+`python -m router_training.train_live` retrains on those answers and writes `gateway/routing/router.npz` (0.9 MB, committed), so the gateway needs neither the benchmark download nor scikit-learn. It holds the training questions' embeddings (not their text), each model's score and cost on them, k, the λ settings, a version name for the request log, and the embedding model's settings.
 
-- It is exactly the router in the results table: the script fails unless the saved file makes the same pick as the evaluated router on all 3,675 validation and test questions.
+- k (40) and λ are cross-validated on the training questions only. The method was fixed before any held-out live question was scored.
+- Questions keep the side of the frozen split they already had. Validation and test are scored together, because there are too few of each.
 - `gateway.routing.router.load()` refuses a file built with different embedding settings, since those vectors can't be compared.
-- `model="auto"` uses it (see Automatic routing), with live models standing in for the benchmark's three until it is retrained.
 
 ### Next to the paper's routers
 Scored the paper's way: the ten datasets weigh equally, and each router's setting is picked in hindsight.

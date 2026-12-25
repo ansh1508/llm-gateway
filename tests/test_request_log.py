@@ -98,5 +98,5 @@ def test_auto_decision_is_logged(client):
     assert row["requested_model"] == "auto" and row["chosen_model"] == r.headers["X-Chosen-Model"]
     assert row["router_version"] and row["lambda"] == 0 and row["router_overhead_ms"] > 0
     scores = json.loads(row["predicted_scores"])
-    assert len(scores) == 3 and all(0 <= s <= 1 for s in scores.values())
+    assert len(scores) == 2 and all(0 <= s <= 1 for s in scores.values())
     assert row["conversation_id"]
